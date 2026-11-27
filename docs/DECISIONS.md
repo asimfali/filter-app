@@ -217,3 +217,21 @@
   код описывается как «по префиксу группы». CRUD групп остаётся в админке
   портала; если понадобится в filter-app — отдельная задача. Контракт принят,
   ответ отправлен `ab` (сообщение 20261120T150529-drf_catalog_service-394).
+
+## 2026-11-26 — Подразделения: `root_only`/`is_active` — фильтры списка, не detail
+
+- Контекст: переименование дочернего подразделения на портале отдавало
+  `404 No Department matches the given query`. `DepartmentViewSet.get_queryset`
+  применял `root_only=true` (по умолчанию) и `is_active=True` ко всем действиям,
+  а DRF берёт detail-объект из того же `get_queryset` — дочерние и
+  деактивированные отделы в него не попадали. Тесты правили только корневые
+  (`DepartmentFactory()` без `parent`), поэтому баг не ловился.
+- Решение: `root_only` и `is_active` действуют только при `action == 'list'`;
+  `retrieve`/`update`/`destroy` ищут подразделение по id без этих фильтров.
+  Фронт (`DepartmentsPanel`) менять не пришлось — он и так бьёт в
+  `PATCH /api/v1/auth/departments/{id}/`.
+- Следствия: контракт `GET /departments/?root_only=...` для списка прежний;
+  правка и удаление работают для любого id, деактивированный отдел можно
+  вернуть через `PATCH {"is_active": true}`. Регресс-тесты —
+  `apps/authority/tests/test_api.py` (`test_retrieve_nested_department`,
+  `test_update_nested_department_not_404`, `test_update_inactive_department_not_404`).
