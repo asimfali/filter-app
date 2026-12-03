@@ -22,7 +22,7 @@ export default function DocumentsPage({ onOpenViewer, onFolderUpload }) {
 
   // ← потом хук который search использует
   const { documents, loading, error, reload } = useDocuments(search);
-  const { docTypes, axes } = useFormData();
+  const { docTypes, axes, categories } = useFormData();
 
   // Группировка по типу документа
   const groups = documents.reduce((acc, doc) => {
@@ -94,6 +94,7 @@ export default function DocumentsPage({ onOpenViewer, onFolderUpload }) {
               </h3>
               <UploadForm
                 docTypes={docTypes}
+                categories={categories}
                 onUploaded={() => { reload(); setShowUpload(false); }}
               />
             </>

@@ -235,3 +235,23 @@
   вернуть через `PATCH {"is_active": true}`. Регресс-тесты —
   `apps/authority/tests/test_api.py` (`test_retrieve_nested_department`,
   `test_update_nested_department_not_404`, `test_update_inactive_department_not_404`).
+
+## 2026-12-03 — Фото категорий: `upload_mode='categories'` в загрузке документов
+
+- Контекст: портал сделал `Category` (MPTT) источником дерева каталога и ввёл тип
+  документа `category_image` с `DocumentType.upload_mode = 'categories'`:
+  `POST /media/upload/` с `category_id` привязывает созданный `Document` к
+  `Category.image_document`, повторная загрузка заменяет привязку.
+- Решение: `useFormData` сохраняет `categories` из `GET /media/form-data/`
+  (`[{id, slug, name, parent_id, hierarchy_path}]`, плоский список активных);
+  `UploadForm` при `upload_mode='categories'` показывает вместо поиска документа
+  select категорий (отступ — по числу сегментов `hierarchy_path` через `/`),
+  кладёт `external_id = category.slug` и передаёт `category_id` в `uploadDocument`
+  (и в одиночной, и в мультизагрузке). Файл-автозаполнение external_id для этого
+  режима отключено.
+- Следствия: `mediaApi.uploadDocument` получил 6-й необязательный аргумент
+  `categoryId` (в FormData — только если задан). `category_image` появляется в
+  rsync-папках и «Синхронизировать сайт» без правок фронта — список целиком
+  отдаёт бэкенд (публичный `DocumentType`). Тесты —
+  `src/pages/documents/__tests__/DocumentsPage.test.jsx`,
+  `src/api/__tests__/media.test.js`.
