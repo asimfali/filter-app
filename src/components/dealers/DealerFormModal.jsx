@@ -15,6 +15,7 @@ const EMPTY = {
     website: '',
     email: '',
     letter_sent_at: '',
+    region: '',
     contacts_published: false,
     is_published: true,
 };
@@ -29,6 +30,7 @@ const fromDealer = (dealer) => ({
     website: dealer.website ?? '',
     email: dealer.email ?? '',
     letter_sent_at: dealer.letter_sent_at ? String(dealer.letter_sent_at).slice(0, 10) : '',
+    region: dealer.region ?? '',
     contacts_published: dealer.contacts_published === true,
     // Старый портал флаг не отдаёт — считаем запись опубликованной, как оно и было
     is_published: dealer.is_published !== false,
@@ -36,7 +38,7 @@ const fromDealer = (dealer) => ({
 
 // Разбор ошибок полей: конверт портала {"success": false, "error": {"fields": {...}}}
 // или обычный DRF-ответ {"inn": ["..."], ...}
-const FIELDS = ['inn', 'name', 'group', 'legal_address', 'phones', 'director', 'website', 'email', 'letter_sent_at'];
+const FIELDS = ['inn', 'name', 'group', 'legal_address', 'phones', 'director', 'website', 'email', 'letter_sent_at', 'region'];
 const fieldErrors = (body) => {
     const raw = body?.error?.fields ?? body;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -91,6 +93,7 @@ export default function DealerFormModal({ dealer, groups = [], onClose, onSaved 
             website: form.website.trim(),
             email: form.email.trim(),
             letter_sent_at: form.letter_sent_at || null,
+            region: form.region.trim(),
             contacts_published: form.contacts_published,
             is_published: form.is_published,
         };
@@ -179,6 +182,11 @@ export default function DealerFormModal({ dealer, groups = [], onClose, onSaved 
                 {field('website', 'Сайт')}
                 {field('email', 'E-mail', { type: 'email' })}
                 {field('letter_sent_at', 'Дата письма', { type: 'date' })}
+                {field('region', 'Регион', {
+                    placeholder: 'Владимирская область',
+                    hint: 'Печатается в сертификате сервисного центра строкой «РЕГИОН»; '
+                        + 'субъект РФ, а не город. У дилерского бланка такого поля нет.',
+                })}
                 {/* Два уровня публикации: запись целиком уходит на сайт по is_published
                     (карта «Сеть присутствия» + проверка партнёра), а телефоны/e-mail/сайт —
                     только при contacts_published. Снятая галочка данные не стирает. */}
