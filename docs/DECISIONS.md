@@ -218,15 +218,40 @@
   портала; если понадобится в filter-app — отдельная задача. Контракт принят,
   ответ отправлен `ab` (сообщение 20261120T150529-drf_catalog_service-394).
 
-## 2026-11-27 — Отчество в регистрации: склейка в `first_name`
+## 2026-11-26 — Подразделения: `root_only`/`is_active` — фильтры списка, не detail
 
-- Контекст: в форме регистрации понадобилось поле «Отчество», но отдельной
-  колонки в БД портала нет, а `last_name` занят фамилией.
-- Решение: `POST /api/v1/auth/register/` не меняется — фронт добавляет поле
-  «Отчество» и отправляет `first_name = "<Имя> <Отчество>"` (один пробел,
-  `trim`, пустое отчество → только имя). Новая колонка и новые поля payload не
-  заводятся, старые пользователи остаются без отчества.
-- Следствия: бэкенду нужно поправить `_match_head()` в
-  `apps/authority/services/structure_import.py` — он ищет руководителя через
-  `first_name__iexact=tokens[0]` и перестанет находить «Иван Иванович».
-  Контракт отправлен письмом `20261127T085331-filter-app-17252`.
+- Контекст: переименование дочернего подразделения на портале отдавало
+  `404 No Department matches the given query`. `DepartmentViewSet.get_queryset`
+  применял `root_only=true` (по умолчанию) и `is_active=True` ко всем действиям,
+  а DRF берёт detail-объект из того же `get_queryset` — дочерние и
+  деактивированные отделы в него не попадали. Тесты правили только корневые
+  (`DepartmentFactory()` без `parent`), поэтому баг не ловился.
+- Решение: `root_only` и `is_active` действуют только при `action == 'list'`;
+  `retrieve`/`update`/`destroy` ищут подразделение по id без этих фильтров.
+  Фронт (`DepartmentsPanel`) менять не пришлось — он и так бьёт в
+  `PATCH /api/v1/auth/departments/{id}/`.
+- Следствия: контракт `GET /departments/?root_only=...` для списка прежний;
+  правка и удаление работают для любого id, деактивированный отдел можно
+  вернуть через `PATCH {"is_active": true}`. Регресс-тесты —
+  `apps/authority/tests/test_api.py` (`test_retrieve_nested_department`,
+  `test_update_nested_department_not_404`, `test_update_inactive_department_not_404`).
+
+## 2026-12-03 — Фото категорий: `upload_mode='categories'` в загрузке документов
+
+- Контекст: портал сделал `Category` (MPTT) источником дерева каталога и ввёл тип
+  документа `category_image` с `DocumentType.upload_mode = 'categories'`:
+  `POST /media/upload/` с `category_id` привязывает созданный `Document` к
+  `Category.image_document`, повторная загрузка заменяет привязку.
+- Решение: `useFormData` сохраняет `categories` из `GET /media/form-data/`
+  (`[{id, slug, name, parent_id, hierarchy_path}]`, плоский список активных);
+  `UploadForm` при `upload_mode='categories'` показывает вместо поиска документа
+  select категорий (отступ — по числу сегментов `hierarchy_path` через `/`),
+  кладёт `external_id = category.slug` и передаёт `category_id` в `uploadDocument`
+  (и в одиночной, и в мультизагрузке). Файл-автозаполнение external_id для этого
+  режима отключено.
+- Следствия: `mediaApi.uploadDocument` получил 6-й необязательный аргумент
+  `categoryId` (в FormData — только если задан). `category_image` появляется в
+  rsync-папках и «Синхронизировать сайт» без правок фронта — список целиком
+  отдаёт бэкенд (публичный `DocumentType`). Тесты —
+  `src/pages/documents/__tests__/DocumentsPage.test.jsx`,
+  `src/api/__tests__/media.test.js`.

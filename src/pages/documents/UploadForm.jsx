@@ -4,9 +4,13 @@ import { SELECT_CLS } from './constants';
 import { ARCHIVED_NOTICE } from '../../utils';
 import { IconPdf as PdfIcon } from '../../components/common/Icons';
 
-const EMPTY_FORM = { doc_type_id: '', external_id: '', name: '', doc_number: '' };
+const EMPTY_FORM = { doc_type_id: '', external_id: '', category_id: '', name: '', doc_number: '' };
 
-export default function UploadForm({ docTypes, onUploaded }) {
+// Отступ в select категорий: глубина по hierarchy_path (a/b/c → 2)
+const categoryDepth = (category) =>
+  Math.max(0, (category.hierarchy_path || '').split('/').length - 1);
+
+export default function UploadForm({ docTypes, categories = [], onUploaded }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -19,6 +23,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
   const [isNew, setIsNew] = useState(false);
   const selectedDocType = docTypes.find(dt => String(dt.id) === String(form.doc_type_id));
   const isStandalone = selectedDocType?.upload_mode === 'standalone';
+  const isCategories = selectedDocType?.upload_mode === 'categories';
   const [multiFiles, setMultiFiles] = useState([]);
   const [multiUploading, setMultiUploading] = useState(false);
   const [multiResults, setMultiResults] = useState([]);
@@ -38,7 +43,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
   }, [query, form.doc_type_id]);
 
   const handleDocTypeChange = (e) => {
-    setForm(f => ({ ...f, doc_type_id: e.target.value, external_id: '' }));
+    setForm(f => ({ ...f, doc_type_id: e.target.value, external_id: '', category_id: '' }));
     setQuery('');
     setSuggestions([]);
     setIsNew(false);
@@ -90,7 +95,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
     setFile(f);
     setResult(null);
 
-    if (!query && f?.name) {
+    if (!isCategories && !query && f?.name) {
       const nameWithoutExt = f.name.replace(/\.[^/.]+$/, '');
       setQuery(nameWithoutExt);
       setForm(prev => ({ ...prev, external_id: nameWithoutExt }));
@@ -118,7 +123,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
     setFile(null);
     if (rejected.length === 0) setResult(null);
 
-    if (!query && allowed[0]?.name) {
+    if (!isCategories && !query && allowed[0]?.name) {
       const nameWithoutExt = allowed[0].name.replace(/\.[^/.]+$/, '');
       setQuery(nameWithoutExt);
       setForm(prev => ({ ...prev, external_id: nameWithoutExt }));
@@ -130,7 +135,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
     e.preventDefault();
     if (!multiFiles.length) return;
     if (!form.external_id) {
-      setResult({ success: false, message: 'Укажите документ' });
+      setResult({ success: false, message: isCategories ? 'Выберите категорию' : 'Укажите документ' });
       return;
     }
 
@@ -139,7 +144,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
 
     for (const f of multiFiles) {
       const { ok, data } = await mediaApi.uploadDocument(
-        form.doc_type_id, form.external_id, f, form.name, form.doc_number,
+        form.doc_type_id, form.external_id, f, form.name, form.doc_number, form.category_id || null,
       );
       results.push({ name: f.name, ok: ok && data.success, message: data.error });
     }
@@ -170,7 +175,10 @@ export default function UploadForm({ docTypes, onUploaded }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!file) { setResult({ success: false, message: 'Выберите файл' }); return; }
-    if (!form.external_id) { setResult({ success: false, message: 'Укажите документ' }); return; }
+    if (!form.external_id) {
+      setResult({ success: false, message: isCategories ? 'Выберите категорию' : 'Укажите документ' });
+      return;
+    }
 
     setLoading(true);
     setResult(null);
@@ -181,6 +189,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
       file,
       form.name,
       form.doc_number,
+      form.category_id || null,
     );
 
     if (ok && data.success) {
@@ -225,10 +234,28 @@ export default function UploadForm({ docTypes, onUploaded }) {
 
       <div>
         <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-          {isStandalone ? 'Слаг (произвольный идентификатор)' : 'Документ'}
+          {isCategories ? 'Категория' : isStandalone ? 'Слаг (произвольный идентификатор)' : 'Документ'}
         </label>
 
-        {isStandalone ? (
+        {isCategories ? (
+          <select
+            required
+            value={form.category_id}
+            disabled={!form.doc_type_id}
+            onChange={e => {
+              const category = categories.find(c => String(c.id) === e.target.value);
+              setForm(f => ({ ...f, category_id: e.target.value, external_id: category?.slug || '' }));
+            }}
+            className={SELECT_CLS}
+          >
+            <option value="">— выберите категорию —</option>
+            {categories.map(category => (
+              <option key={category.id} value={category.id}>
+                {'— '.repeat(categoryDepth(category))}{category.name}
+              </option>
+            ))}
+          </select>
+        ) : isStandalone ? (
           <input
             value={query}
             onChange={e => {
@@ -287,7 +314,7 @@ export default function UploadForm({ docTypes, onUploaded }) {
           </div>
         )}
 
-        {form.external_id && (
+        {!isCategories && form.external_id && (
           <div className={`mt-1.5 text-xs px-2 py-1 rounded ${isNew
             ? 'text-green-600 bg-green-50 dark:bg-green-950 dark:text-green-400'
             : 'text-blue-600 bg-blue-50 dark:bg-blue-950 dark:text-blue-400'

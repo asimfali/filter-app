@@ -17,7 +17,7 @@ export const mediaApi = {
         return { ok: res.ok, data: await res.json() };
     },
 
-    async uploadDocument(docTypeId, externalId, file, name = '', docNumber = '') {
+    async uploadDocument(docTypeId, externalId, file, name = '', docNumber = '', categoryId = null) {
         const fd = new FormData();
         fd.append('doc_type_id', docTypeId);
         fd.append('external_id', externalId);
@@ -25,6 +25,8 @@ export const mediaApi = {
         if (file.lastModified) fd.append('last_modified', String(file.lastModified));
         if (name) fd.append('name', name);
         if (docNumber) fd.append('doc_number', docNumber);
+        // Тип с upload_mode='categories': бэкенд привязывает Document к Category.image_document
+        if (categoryId) fd.append('category_id', categoryId);
 
         // FormData — не передаём Content-Type, браузер сам выставит boundary
         const res = await fetch(`${BASE}/upload/`, {

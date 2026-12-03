@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DocumentsPage from '../DocumentsPage';
 import { mediaApi } from '../../../api/media';
@@ -710,7 +710,7 @@ describe('DocumentsPage — UploadForm: поиск/создание докуме
         fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
         fireEvent.click(screen.getByRole('button', { name: 'Загрузить' }));
 
-        await vi.waitFor(() => expect(mediaApi.uploadDocument).toHaveBeenCalledWith('1', 'passport-900', file, 'Паспорт 900', ''));
+        await vi.waitFor(() => expect(mediaApi.uploadDocument).toHaveBeenCalledWith('1', 'passport-900', file, 'Паспорт 900', '', null));
         await vi.waitFor(() => expect(screen.getByText('✓ Загружен: /media/a.pdf')).toBeInTheDocument());
         // Панель ещё не закрыта — сообщение должно быть видно какое-то время
         expect(screen.getByText('Загрузка документа')).toBeInTheDocument();
@@ -753,5 +753,70 @@ describe('DocumentsPage — UploadForm: поиск/создание докуме
         await waitFor(() => expect(mediaApi.uploadDocument).toHaveBeenCalledTimes(2));
         expect(await screen.findByText(/Ошибка Б/)).toBeInTheDocument();
         expect(screen.getByText('Загрузка документа')).toBeInTheDocument();
+    });
+});
+
+describe('DocumentsPage — UploadForm: категория (upload_mode=categories)', () => {
+    const categoryType = { id: 3, name: 'Фото категорий', upload_mode: 'categories' };
+    const categories = [
+        { id: 10, slug: 'zavesy', name: 'Завесы', parent_id: null, hierarchy_path: 'zavesy' },
+        { id: 11, slug: 'zavesy-teplye', name: 'Тёплые завесы', parent_id: 10, hierarchy_path: 'zavesy/zavesy-teplye' },
+    ];
+
+    async function openCategories(user) {
+        mediaApi.getFormData.mockResolvedValue(ok({ doc_types: [categoryType], axes: [], categories }));
+        mediaApi.getDocuments.mockResolvedValue(ok({ documents: [] }));
+        render(<DocumentsPage onOpenViewer={vi.fn()} onFolderUpload={vi.fn()} />);
+        await screen.findByText('Документов пока нет');
+        await user.click(screen.getByText('+ Загрузить'));
+        await user.selectOptions(screen.getByText('— выберите —').closest('select'), '3');
+    }
+
+    it('вместо поиска документа — select категорий с отступом по hierarchy_path', async () => {
+        const user = userEvent.setup();
+        await openCategories(user);
+
+        expect(screen.queryByPlaceholderText('Введите название...')).not.toBeInTheDocument();
+        const categorySelect = screen.getByText('Категория').closest('div').querySelector('select');
+        expect(within(categorySelect).getByText('Завесы')).toBeInTheDocument();
+        expect(within(categorySelect).getByText('— Тёплые завесы')).toBeInTheDocument();
+    });
+
+    it('одиночная загрузка: external_id = slug категории, category_id в uploadDocument', async () => {
+        mediaApi.uploadDocument.mockResolvedValue(ok({ success: true, path: '/media/cover.jpg' }));
+        const user = userEvent.setup();
+        await openCategories(user);
+
+        const categorySelect = screen.getByText('Категория').closest('div').querySelector('select');
+        await user.selectOptions(categorySelect, '11');
+        const dropzone = screen.getByText('Перетащите файл сюда').closest('div');
+        const file = new File(['x'], 'cover.jpg', { type: 'image/jpeg' });
+        fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
+        await user.click(screen.getByRole('button', { name: 'Загрузить' }));
+
+        await waitFor(() => expect(mediaApi.uploadDocument).toHaveBeenCalledWith(
+            '3', 'zavesy-teplye', file, '', '', '11',
+        ));
+    });
+
+    it('мультизагрузка: category_id уходит в каждый вызов', async () => {
+        mediaApi.uploadDocument.mockResolvedValue(ok({ success: true }));
+        const user = userEvent.setup();
+        await openCategories(user);
+
+        const categorySelect = screen.getByText('Категория').closest('div').querySelector('select');
+        await user.selectOptions(categorySelect, '10');
+        const dropzone = screen.getByText('Перетащите файл сюда').closest('div');
+        const fileA = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
+        const fileB = new File(['x'], 'b.jpg', { type: 'image/jpeg' });
+        fireEvent.drop(dropzone, { dataTransfer: { files: [fileA, fileB] } });
+        expect(await screen.findByText('2 файлов выбрано')).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /Загрузить 2 файлов/ }));
+        await waitFor(() => expect(mediaApi.uploadDocument).toHaveBeenCalledTimes(2));
+        mediaApi.uploadDocument.mock.calls.forEach(call => {
+            expect(call[1]).toBe('zavesy');
+            expect(call[5]).toBe('10');
+        });
     });
 });

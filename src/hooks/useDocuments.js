@@ -33,16 +33,18 @@ export function useDocuments(search) {
 export function useFormData() {
   const [docTypes, setDocTypes] = useState([]);
   const [axes, setAxes] = useState([]);
+  const [categories, setCategories] = useState([]);
 
   useEffect(() => {
     mediaApi.getFormData()
       .then(({ ok, data }) => {
         if (ok) {
           setDocTypes(data.doc_types || []);
-          setAxes(data.axes || []);   // ← добавить
+          setAxes(data.axes || []);
+          setCategories(data.categories || []);
         }
       });
   }, []);
 
-  return { docTypes, axes };   // ← добавить axes
+  return { docTypes, axes, categories };
 }

@@ -19,6 +19,15 @@ describe('last_modified', () => {
 });
 
 describe('mediaApi.uploadDocument', () => {
+    it('category_id уходит в FormData для upload_mode=categories', async () => {
+        const file = new File(['x'], 'a.jpg');
+        await mediaApi.uploadDocument(1, 'zavesy', file, '', '', 10);
+        expect(fetch.mock.calls[0][1].body.get('category_id')).toBe('10');
+
+        await mediaApi.uploadDocument(1, 'zavesy', file);
+        expect(fetch.mock.calls[1][1].body.has('category_id')).toBe(false);
+    });
+
     it('name и doc_number уходят в FormData; пустые — не отправляются', async () => {
         const file = new File(['x'], 'a.pdf');
         await mediaApi.uploadDocument(1, 'passport-1', file, 'Паспорт', 'N-1');
