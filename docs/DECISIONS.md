@@ -255,3 +255,19 @@
   отдаёт бэкенд (публичный `DocumentType`). Тесты —
   `src/pages/documents/__tests__/DocumentsPage.test.jsx`,
   `src/api/__tests__/media.test.js`.
+
+## 2026-12-03 — Фото категорий: S3 по кнопке после загрузки
+
+- Контекст: портал включил `category_image.sync_to_s3=True`; файлы уходят в S3
+  ключом `category_image/<slug>/<file>`, но синхронизация на каждый save
+  намеренно не запускается.
+- Решение: `UploadForm` после успешной загрузки в режиме
+  `upload_mode='categories'` оставляет форму открытой и показывает кнопку
+  «Синхронизировать в S3» → `mediaApi.syncMediaToS3('category_image', slug)`,
+  затем выводит `task_id` (или ошибку). Форма не закрывается, список документов
+  обновляется через `onUploaded(false)`; обычные и standalone-типы по-прежнему
+  закрывают форму через 1.5 с.
+- Следствия: в «Синхронизация → Медиа → S3» тип «Фото категории» появляется без
+  правок фронта — список строится по `doc_types.sync_to_s3` (тест в
+  `SyncModal.test.jsx` дополнен `category_image`). Контракт загрузки не менялся:
+  `category_id` + `external_id = slug`.
