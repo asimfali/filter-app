@@ -95,7 +95,7 @@ export default function DocumentsPage({ onOpenViewer, onFolderUpload }) {
               <UploadForm
                 docTypes={docTypes}
                 categories={categories}
-                onUploaded={() => { reload(); setShowUpload(false); }}
+                onUploaded={(close = true) => { reload(); if (close) setShowUpload(false); }}
               />
             </>
           )}

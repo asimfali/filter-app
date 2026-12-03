@@ -10,6 +10,7 @@ vi.mock('../../../api/media', () => ({
         getDocuments: vi.fn(),
         getFormData: vi.fn(),
         uploadDocument: vi.fn(),
+        syncMediaToS3: vi.fn(),
         deleteFile: vi.fn(),
         deleteDocument: vi.fn(),
         renameDocument: vi.fn(),
@@ -818,5 +819,24 @@ describe('DocumentsPage — UploadForm: категория (upload_mode=categori
             expect(call[1]).toBe('zavesy');
             expect(call[5]).toBe('10');
         });
+    });
+
+    it('после успешной загрузки — кнопка S3 вызывает syncMediaToS3("category_image", slug) и показывает task_id', async () => {
+        mediaApi.uploadDocument.mockResolvedValue(ok({ success: true, path: '/media/cover.jpg' }));
+        mediaApi.syncMediaToS3.mockResolvedValue(ok({ success: true, data: { task_id: 'task-42' } }));
+        const user = userEvent.setup();
+        await openCategories(user);
+
+        const categorySelect = screen.getByText('Категория').closest('div').querySelector('select');
+        await user.selectOptions(categorySelect, '11');
+        const dropzone = screen.getByText('Перетащите файл сюда').closest('div');
+        fireEvent.drop(dropzone, { dataTransfer: { files: [new File(['x'], 'cover.jpg', { type: 'image/jpeg' })] } });
+        await user.click(screen.getByRole('button', { name: 'Загрузить' }));
+
+        const syncButton = await screen.findByRole('button', { name: 'Синхронизировать в S3' });
+        await user.click(syncButton);
+
+        expect(mediaApi.syncMediaToS3).toHaveBeenCalledWith('category_image', 'zavesy-teplye');
+        expect(await screen.findByText(/task_id: task-42/)).toBeInTheDocument();
     });
 });
