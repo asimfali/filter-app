@@ -27,6 +27,10 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
   const [multiFiles, setMultiFiles] = useState([]);
   const [multiUploading, setMultiUploading] = useState(false);
   const [multiResults, setMultiResults] = useState([]);
+  // Последняя успешная загрузка категорийного фото: кнопка ручной синхронизации в S3
+  const [categorySync, setCategorySync] = useState(null);
+  const [syncingS3, setSyncingS3] = useState(false);
+  const [s3Result, setS3Result] = useState(null);
 
   useEffect(() => {
     if (!form.doc_type_id || query.length < 2) {
@@ -153,12 +157,38 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
     setMultiUploading(false);
 
     if (results.every(r => r.ok)) {
+      const syncedCategory = isCategories
+        ? categories.find(c => String(c.id) === String(form.category_id))
+        : null;
       setMultiFiles([]);
       setForm(EMPTY_FORM);
       setQuery('');
       setIsNew(false);
-      onUploaded();
+      if (isCategories) {
+        // Форму не закрываем — после загрузки доступна кнопка «Синхронизировать в S3»
+        setCategorySync(syncedCategory || null);
+        setS3Result(null);
+        onUploaded(false);
+      } else {
+        onUploaded();
+      }
     }
+  };
+
+  const handleSyncS3 = async () => {
+    if (!categorySync) return;
+    setSyncingS3(true);
+    setS3Result(null);
+    const { ok, data } = await mediaApi.syncMediaToS3('category_image', categorySync.slug);
+    const taskId = data?.data?.task_id;
+    if (ok && taskId) {
+      setS3Result({ success: true, message: `Синхронизация запущена, task_id: ${taskId}` });
+    } else {
+      const error = data?.error?.message
+        || (typeof data?.error === 'string' ? data.error : 'Не удалось запустить синхронизацию');
+      setS3Result({ success: false, message: error });
+    }
+    setSyncingS3(false);
   };
 
   const handleDrop = (e) => {
@@ -193,11 +223,20 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
     );
 
     if (ok && data.success) {
+      const syncedCategory = isCategories
+        ? categories.find(c => String(c.id) === String(form.category_id))
+        : null;
       setFile(null);
       setForm(EMPTY_FORM);
       setQuery('');
       setIsNew(false);
-      if (data.converting) {
+      if (isCategories) {
+        // Форму не закрываем — после загрузки доступна кнопка «Синхронизировать в S3»
+        setCategorySync(syncedCategory || null);
+        setS3Result(null);
+        setResult({ success: true, message: data.archived ? `${ARCHIVED_NOTICE}: ${data.path}` : `Загружен: ${data.path}` });
+        onUploaded(false);
+      } else if (data.converting) {
         // Не закрываем форму сразу — пользователю нужно время прочитать
         // инструкцию про конвертацию и обновление страницы позже.
         setResult({
@@ -420,6 +459,27 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
           : 'bg-red-50 text-red-700 border border-red-200'
           }`}>
           {result.success ? '✓ ' : '✗ '}{result.message}
+        </div>
+      )}
+
+      {categorySync && (
+        <div className="space-y-2">
+          <button type="button" onClick={handleSyncS3} disabled={syncingS3}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50
+                   text-white text-sm font-medium py-2 rounded-lg transition-colors">
+            {syncingS3 ? 'Запуск синхронизации...' : 'Синхронизировать в S3'}
+          </button>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Категория «{categorySync.name}» — в S3 по кнопке, автоматически не синхронизируется.
+          </p>
+          {s3Result && (
+            <div className={`text-xs px-3 py-2 rounded-lg ${s3Result.success
+              ? 'bg-green-50 text-green-700 border border-green-200'
+              : 'bg-red-50 text-red-700 border border-red-200'
+              }`}>
+              {s3Result.success ? '✓ ' : '✗ '}{s3Result.message}
+            </div>
+          )}
         </div>
       )}
 

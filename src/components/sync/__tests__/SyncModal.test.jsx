@@ -821,6 +821,7 @@ describe('SyncModal — Медиа → S3', () => {
       { code: 'bim', name: 'BIM модель', accepts_images: true, sync_to_s3: false },
       { code: 'gallery', name: 'Галерея', accepts_images: true, sync_to_s3: true },
       { code: 'catalog_book', name: 'Каталог (издание)', accepts_images: false, sync_to_s3: true },
+      { code: 'category_image', name: 'Фото категории', accepts_images: true, sync_to_s3: true },
       { code: 'hero_video', name: 'Видео', accepts_images: false, sync_to_s3: false },
       { code: 'passport', name: 'Паспорт', accepts_images: false, sync_to_s3: false },
     ] }));
@@ -828,6 +829,7 @@ describe('SyncModal — Медиа → S3', () => {
 
     expect(await screen.findByText('Галерея (полная синхронизация)')).toBeInTheDocument();
     expect(screen.getByText('Каталог (издание) (полная синхронизация)')).toBeInTheDocument();
+    expect(screen.getByText('Фото категории (полная синхронизация)')).toBeInTheDocument();
     expect(screen.getByText('Видео (полная синхронизация)')).toBeInTheDocument();
     expect(screen.queryByText(/BIM модель/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Паспорт/)).not.toBeInTheDocument();
