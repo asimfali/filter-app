@@ -752,6 +752,32 @@ describe('DealersPage — форма дилера', () => {
         });
     });
 
+    it('регион сервисного центра виден в таблице и уходит в PATCH', async () => {
+        asUser('portal.dealers.write');
+        dealersApi.update.mockResolvedValue(ok({}));
+        dealersApi.list.mockResolvedValue(listOk([dealer({
+            code: 'S00012', group: 'service_center', region: 'Владимирская область',
+        })]));
+        render(<DealersPage />);
+        await screen.findByText('ООО «Тепломаш-Юг»');
+
+        // в списке — значение, а не прочерк: строка «РЕГИОН» печатается в сертификате СЦ
+        expect(screen.getByText('Владимирская область')).toBeInTheDocument();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
+        const region = screen.getByLabelText('Регион');
+        expect(region).toHaveValue('Владимирская область');
+
+        await userEvent.clear(region);
+        await userEvent.type(region, 'Московская область');
+        await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+        await waitFor(() => expect(dealersApi.update).toHaveBeenCalledTimes(1));
+        expect(dealersApi.update.mock.calls[0][1]).toMatchObject({
+            region: 'Московская область',
+        });
+    });
+
     it('ошибки полей DRF раскладываются под поля', async () => {
         asUser('portal.dealers.write');
         dealersApi.create.mockResolvedValue({

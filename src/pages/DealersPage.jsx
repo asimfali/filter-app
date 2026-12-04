@@ -439,6 +439,9 @@ export default function DealersPage() {
                             <th className={thCls}>Группа</th>
                             <th className={thCls}>Статус</th>
                             <th className={`${thCls} whitespace-nowrap`}>Письмо</th>
+                            {/* Регион — строка «РЕГИОН» в сертификате сервисного центра
+                                (у дилерского бланка её нет, поэтому у дилеров пусто) */}
+                            <th className={thCls}>Регион</th>
                             <th className={thCls}>Директор</th>
                             <th className={thCls}>Телефон</th>
                             <th className={thCls}>E-mail</th>
@@ -535,6 +538,10 @@ export default function DealersPage() {
                                         <span className="whitespace-nowrap">{fmtDate(dealer.letter_sent_at)}</span>
                                     </td>
                                     <td className={cellCls}>
+                                        <CellLabel>Регион</CellLabel>
+                                        <div className="min-w-0 flex-1 break-words">{dealer.region || '—'}</div>
+                                    </td>
+                                    <td className={cellCls}>
                                         <CellLabel>Директор</CellLabel>
                                         <div className="min-w-0 flex-1 break-words">{dealer.director || '—'}</div>
                                     </td>
@@ -610,7 +617,7 @@ export default function DealersPage() {
                         })}
                         {!loading && data.results.length === 0 && (
                             <tr>
-                                <td colSpan={12} className="px-3 py-8 text-center text-gray-400">
+                                <td colSpan={13} className="px-3 py-8 text-center text-gray-400">
                                     {filter === 'inactive' ? `${statusLabels.inactive === 'Отключённые' ? 'Отключённых' : 'Неактивных'} партнёров нет` : 'Партнёров нет'}
                                 </td>
                             </tr>
