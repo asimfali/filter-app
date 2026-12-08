@@ -72,16 +72,31 @@ function AxisOrderPanel({ axis, onChainChanged }) {
     const [orders, setOrders] = useState([]);
     const [productTypes, setProductTypes] = useState([]);
     const [addTypeId, setAddTypeId] = useState('');
+    const [addAxisType, setAddAxisType] = useState('reference');   // тип привязки для общей reference-оси
     const [addOrder, setAddOrder] = useState(0);
     const [loading, setLoading] = useState(false);
+    const [globalType, setGlobalType] = useState(null);   // глобальный тип оси: list отдаёт effective для типа
+    const [error, setError] = useState('');
     const [hint, setHint] = useState(null);   // { last, typeAxes } для выбранного типа
-    const [chainOp, setChainOp] = useState(null);   // { op, typeId, typeName } — диалог операции с цепочкой
+    const [chainOp, setChainOp] = useState(null);   // { op, typeId, typeName, rollback? } — диалог операции с цепочкой
     const hintReq = useRef(0);
-    const isClassifier = axis.axis_type !== 'reference';
+    const chainApplied = useRef(false);
+
+    // ?product_type=<id> подменяет axis_type на effective, поэтому глобальный тип оси берём из detail.
+    useEffect(() => {
+        setGlobalType(null);
+        apiFetch(`${API}/parameter-axes/${axis.id}/`)
+            .then(r => r.json())
+            .then(d => { if (d && !Array.isArray(d)) setGlobalType(d.axis_type); })
+            .catch(() => {});
+    }, [axis.id]);
+    const isGlobalClassifier = (globalType ?? axis.axis_type) !== 'reference';
 
     // Оси выбранного типа: собственные + общие через AxisOrder (кроме текущей)
     const selectType = async (typeId) => {
         setAddTypeId(typeId);
+        setAddAxisType('reference');
+        setError('');
         setHint(null);
         const req = ++hintReq.current;
         if (!typeId) { setAddOrder(0); return; }
@@ -95,9 +110,10 @@ function AxisOrderPanel({ axis, onChainChanged }) {
             if (req !== hintReq.current) return;
             const typeAxes = [
                 ...own.map(a => ({ id: a.id, name: a.name, order: a.order, axis_type: a.axis_type })),
-                ...shared.map(o => ({ id: o.axis, name: o.axis_name, order: o.order, axis_type: o.axis_type })),
+                // у привязок тип действует по effective (override для этого типа)
+                ...shared.map(o => ({ id: o.axis, name: o.axis_name, order: o.order, axis_type: o.effective_axis_type || o.axis_type })),
             ].filter(a => a.id !== axis.id);
-            const next = nextAxisOrder(typeAxes, axis.axis_type);
+            const next = nextAxisOrder(typeAxes, isGlobalClassifier ? 'classifier' : 'reference');
             setHint({ last: next.last, typeAxes });
             setAddOrder(next.order);
         } catch { /* order остаётся ручным */ }
@@ -116,16 +132,50 @@ function AxisOrderPanel({ axis, onChainChanged }) {
 
     useEffect(() => { load(); }, [axis.id]);
 
+    const addInChain = isGlobalClassifier || addAxisType === 'classifier';
+
+    const handleAddAxisType = (value) => {
+        setAddAxisType(value);
+        if (!hint) return;
+        const next = nextAxisOrder(hint.typeAxes, isGlobalClassifier ? 'classifier' : value);
+        setHint(h => ({ ...h, last: next.last }));
+        setAddOrder(next.order);
+    };
+
     const handleAdd = async () => {
         if (!addTypeId) return;
-        // Классификационная ось встаёт в цепочку только структурной операцией
-        if (isClassifier) {
-            const pt = productTypes.find(t => String(t.id) === String(addTypeId));
-            setChainOp({ op: 'insert', typeId: addTypeId, typeName: pt?.name });
+        setError('');
+        const pt = productTypes.find(t => String(t.id) === String(addTypeId));
+        // Классификационная привязка встаёт в цепочку только структурной операцией
+        if (addInChain) {
+            if (isGlobalClassifier) {
+                setChainOp({ op: 'insert', typeId: addTypeId, typeName: pt?.name });
+                return;
+            }
+            // Общая reference-ось: без override вставка в цепочку вернёт NOT_CLASSIFIER
+            setLoading(true);
+            const res = await apiFetch(`${API}/axis-orders/`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    product_type: addTypeId,
+                    axis: axis.id,
+                    order: addOrder,
+                    override_axis_type: 'classifier',
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            setLoading(false);
+            if (!res.ok) { setError(parseApiError(data, res.status)); return; }
+            await load();
+            setChainOp({
+                op: 'insert', typeId: addTypeId, typeName: pt?.name,
+                // отмена вставки откатывает созданную привязку
+                rollback: () => apiFetch(`${API}/axis-orders/${data.id}/`, { method: 'DELETE' }),
+            });
             return;
         }
         setLoading(true);
-        await apiFetch(`${API}/axis-orders/`, {
+        const res = await apiFetch(`${API}/axis-orders/`, {
             method: 'POST',
             body: JSON.stringify({
                 product_type: addTypeId,
@@ -133,22 +183,76 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                 order: addOrder,
             }),
         });
+        const data = await res.json().catch(() => ({}));
+        setLoading(false);
+        if (!res.ok) { setError(parseApiError(data, res.status)); return; }
         setAddTypeId('');
         setAddOrder(0);
         setHint(null);
         await load();
-        setLoading(false);
     };
 
     const taken = hint?.typeAxes.find(a => a.order === addOrder);
 
     const handleDelete = async (o) => {
-        if (isClassifier) {
+        setError('');
+        // Тип действует по привязке: у одной общей оси он может различаться по типам
+        const eff = o.effective_axis_type || o.axis_type || axis.axis_type || 'reference';
+        if (eff !== 'reference') {
             setChainOp({ op: 'remove', typeId: o.product_type, typeName: o.product_type_name });
             return;
         }
-        await apiFetch(`${API}/axis-orders/${o.id}/`, { method: 'DELETE' });
+        const res = await apiFetch(`${API}/axis-orders/${o.id}/`, { method: 'DELETE' });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            setError(parseApiError(data, res.status));
+            return;
+        }
         await load();
+    };
+
+    // Переключение типа привязки: PATCH только изменённого поля (пусто — наследовать тип оси)
+    const handleOverride = async (o, value) => {
+        setError('');
+        const prev = o.override_axis_type || '';
+        if (value === prev) return;
+        const res = await apiFetch(`${API}/axis-orders/${o.id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ override_axis_type: value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setError(parseApiError(data, res.status)); return; }
+        await load();
+        if (value === 'classifier') {
+            // Место в цепочке задаётся вставкой; при отмене возвращаем прежний тип
+            setChainOp({
+                op: 'insert', typeId: o.product_type, typeName: o.product_type_name,
+                rollback: () => apiFetch(`${API}/axis-orders/${o.id}/`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ override_axis_type: prev }),
+                }),
+            });
+        }
+    };
+
+    const handleChainClose = async () => {
+        const rollback = chainOp?.rollback;
+        const applied = chainApplied.current;
+        chainApplied.current = false;
+        setChainOp(null);
+        if (rollback && !applied) {
+            try { await rollback(); } catch { /* привязка уже снята */ }
+            await load();
+        }
+    };
+
+    const handleChainApplied = () => {
+        chainApplied.current = true;
+        setAddTypeId('');
+        setAddAxisType('reference');
+        setHint(null);
+        load();
+        onChainChanged?.();
     };
 
     const inp = "border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm " +
@@ -166,22 +270,41 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                 <div className="text-xs text-gray-400 mb-3">Нет привязок</div>
             ) : (
                 <div className="space-y-1 mb-3">
-                    {orders.map(o => (
+                    {orders.map(o => {
+                        const eff = o.effective_axis_type || o.axis_type || axis.axis_type || 'reference';
+                        const inChain = eff !== 'reference';
+                        return (
                         <div key={o.id}
                             className="flex items-center justify-between bg-neutral-50 dark:bg-neutral-950
                                        border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2">
                             <span className="text-sm text-gray-700 dark:text-gray-300">
                                 {o.product_type_name}
-                                {!isClassifier && <span className="ml-2 text-xs text-gray-400">order: {o.order}</span>}
+                                {!inChain && <span className="ml-2 text-xs text-gray-400">order: {o.order}</span>}
+                                {inChain && !isGlobalClassifier && <span className="ml-2 text-xs text-gray-400">· в цепочке</span>}
                             </span>
-                            <button
-                                onClick={() => handleDelete(o)}
-                                className="text-xs text-red-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50"
-                            >
-                                ✕
-                            </button>
+                            <div className="flex items-center gap-2">
+                                {!isGlobalClassifier && (
+                                    <select
+                                        aria-label={`Тип оси для ${o.product_type_name}`}
+                                        value={o.override_axis_type || ''}
+                                        onChange={e => handleOverride(o, e.target.value)}
+                                        className="text-xs border border-gray-300 dark:border-gray-600 rounded px-1 py-0.5
+                                                   bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300"
+                                    >
+                                        <option value="">Справочная</option>
+                                        <option value="classifier">Классификационная</option>
+                                    </select>
+                                )}
+                                <button
+                                    onClick={() => handleDelete(o)}
+                                    className="text-xs text-red-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50"
+                                >
+                                    ✕
+                                </button>
+                            </div>
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
 
@@ -190,6 +313,7 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                 <div className="flex-1">
                     <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Тип продукции</label>
                     <select
+                        aria-label="Тип продукции"
                         value={addTypeId}
                         onChange={e => selectType(e.target.value)}
                         className={`w-full ${inp}`}
@@ -202,7 +326,21 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                             ))}
                     </select>
                 </div>
-                {!isClassifier && <div className="w-20">
+                {!isGlobalClassifier && (
+                    <div className="w-40">
+                        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Тип оси</label>
+                        <select
+                            aria-label="Тип оси в этом типе"
+                            value={addAxisType}
+                            onChange={e => handleAddAxisType(e.target.value)}
+                            className={`w-full ${inp}`}
+                        >
+                            <option value="reference">Справочная</option>
+                            <option value="classifier">Классификационная</option>
+                        </select>
+                    </div>
+                )}
+                {!addInChain && <div className="w-20">
                     <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Order</label>
                     <input
                         type="number"
@@ -220,7 +358,8 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                     {loading ? '...' : '+ Добавить'}
                 </button>
             </div>
-            {hint && !isClassifier && (
+            {error && <div className="mt-1 text-xs text-red-500">{error}</div>}
+            {hint && !addInChain && (
                 <div className="mt-1 text-xs text-gray-400">
                     {hint.last ? `последняя ось: ${hint.last.name} (order ${hint.last.order})` : 'у типа ещё нет осей'}
                     {taken && (
@@ -230,10 +369,15 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                     )}
                 </div>
             )}
+            {addInChain && addTypeId && (
+                <div className="mt-1 text-xs text-gray-400">
+                    Привязка классификационной оси оформляется вставкой в цепочку
+                </div>
+            )}
             {chainOp && (
                 <ChainOperationModal {...chainOp} axis={axis}
-                    onClose={() => setChainOp(null)}
-                    onApplied={() => { setAddTypeId(''); setHint(null); load(); onChainChanged?.(); }} />
+                    onClose={handleChainClose}
+                    onApplied={handleChainApplied} />
             )}
         </div>
     );
@@ -408,6 +552,8 @@ function AxisForm({ productTypeId, isGlobal, axis, axes = [], onSave, onClose })
         // У оси, уже стоящей в цепочке, order/тип/тип продукции меняет только операция с цепочкой — не шлём
         const body = { ...form };
         if (axis && inChain) { delete body.order; delete body.axis_type; delete body.product_type; }
+        // Общая ось: её order и тип живут в AxisOrder типа, глобальные поля не перезаписываем
+        if (axis?.is_shared) { delete body.order; delete body.axis_type; delete body.product_type; }
 
         try {
             const res = await apiFetch(url, { method, body: JSON.stringify(body) });
@@ -442,11 +588,14 @@ function AxisForm({ productTypeId, isGlobal, axis, axes = [], onSave, onClose })
             </div>
             <div>
                 <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 dark:text-gray-500 mb-1">Порядок (order)</label>
-                <input type="number" required value={form.order} disabled={inChain}
+                <input type="number" required value={form.order} disabled={inChain || !!axis?.is_shared}
                     onChange={e => { orderTouched.current = true; setForm(f => ({ ...f, order: parseInt(e.target.value) || 0 })); }}
                     className={`${inp} disabled:opacity-50`} />
                 {inChain && (
                     <p className="mt-1 text-xs text-gray-400">Ось в цепочке — порядок меняется кнопками ↑ ↓ ⇅ в списке осей.</p>
+                )}
+                {!inChain && axis?.is_shared && (
+                    <p className="mt-1 text-xs text-gray-400">У общей оси порядок задаётся привязкой к типу (AxisOrder).</p>
                 )}
             </div>
             <div>
@@ -455,7 +604,7 @@ function AxisForm({ productTypeId, isGlobal, axis, axes = [], onSave, onClose })
                 </label>
                 <select
                     value={form.axis_type || 'classifier'}
-                    disabled={!!axis && axis.axis_type !== 'reference' && axis.is_active !== false}
+                    disabled={!!axis && (axis.is_shared || (axis.axis_type !== 'reference' && axis.is_active !== false))}
                     onChange={e => setForm(f => ({
                         ...f,
                         axis_type: e.target.value,
