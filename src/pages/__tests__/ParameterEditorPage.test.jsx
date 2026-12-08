@@ -24,6 +24,9 @@ const routeFetch = (overrides = {}) => (url, opts = {}) => {
   if (url.includes('/parameter-axes/') && method === 'DELETE') {
     return Promise.resolve((overrides.deleteAxis || (() => resp({}, true)))());
   }
+  if (/\/parameter-axes\/\d+\/$/.test(url) && method === 'GET') {
+    return Promise.resolve(resp(overrides.axisDetail ?? null));
+  }
   if (url.includes('/parameter-axes/')) return Promise.resolve(resp(overrides.axes ?? [axis2, axis1]));
   if (url.includes('/parameter-values/') && (method === 'POST' || method === 'PATCH')) {
     return Promise.resolve((overrides.saveValue || (() => resp({ id: 999 })))());
@@ -288,6 +291,25 @@ describe('ParameterEditorPage — общие оси в списке типа', (
     expect(screen.getAllByTitle('Выше в цепочке')).toHaveLength(1);
     expect(screen.getAllByTitle('Сделать общей / влить в общую ось')).toHaveLength(1);
   });
+
+  it('редактирование общей оси не шлёт order/axis_type — они живут в привязке к типу', async () => {
+    apiFetch.mockImplementation(routeFetch({ axes: [shared, own] }));
+    const user = userEvent.setup();
+    render(<ParameterEditorPage />);
+    await selectProductType(user);
+    await screen.findByText('Серия');
+    await user.click(screen.getAllByTitle('Редактировать')[0]);
+    await screen.findByText('Редактировать ось');
+    await user.click(screen.getByText('Сохранить'));
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      '/api/v1/catalog/parameter-axes/30/', expect.objectContaining({ method: 'PATCH' })
+    ));
+    const call = apiFetch.mock.calls.find(([url, opts]) => url === '/api/v1/catalog/parameter-axes/30/' && opts?.method === 'PATCH');
+    const body = JSON.parse(call[1].body);
+    expect(body).not.toHaveProperty('order');
+    expect(body).not.toHaveProperty('axis_type');
+  });
 });
 
 describe('ParameterEditorPage — справочные оси в списке', () => {
@@ -545,7 +567,7 @@ describe('ParameterEditorPage — AxisOrderPanel', () => {
   it('в дропдауне добавления скрыт уже привязанный тип продукции', async () => {
     await gotoValues();
     await screen.findByText('Привязка к типам продукции (AxisOrder)');
-    const typeSelect = within(getPanel()).getByRole('combobox');
+    const typeSelect = within(getPanel()).getByRole('combobox', { name: 'Тип продукции' });
     expect(within(typeSelect).queryByText('Калорифер')).not.toBeInTheDocument();
     expect(within(typeSelect).getByText('Приточная установка')).toBeInTheDocument();
   });
@@ -558,7 +580,7 @@ describe('ParameterEditorPage — AxisOrderPanel', () => {
   it('добавление привязки отправляет POST с product_type/axis/order и перезагружает', async () => {
     const user = await gotoValues({ axisOrders: [] });
     await screen.findByText('Нет привязок');
-    const typeSelect = within(getPanel()).getByRole('combobox');
+    const typeSelect = within(getPanel()).getByRole('combobox', { name: 'Тип продукции' });
     await user.selectOptions(typeSelect, '2');
 
     apiFetch.mockImplementation(routeFetch({ values: [], axisOrders: [{ id: 301, product_type: 2, product_type_name: 'Приточная установка', order: 0 }] }));
@@ -584,7 +606,7 @@ describe('ParameterEditorPage — AxisOrderPanel', () => {
       return base(url, opts);
     });
     await screen.findByText('Нет привязок');
-    await user.selectOptions(within(getPanel()).getByRole('combobox'), '2');
+    await user.selectOptions(within(getPanel()).getByRole('combobox', { name: 'Тип продукции' }), '2');
 
     expect(await within(getPanel()).findByText(/последняя ось: Паспорт \(order 4\)/)).toBeInTheDocument();
     expect(within(getPanel()).getByRole('spinbutton')).toHaveValue(5);
@@ -624,7 +646,7 @@ describe('ParameterEditorPage — AxisOrderPanel', () => {
     const user = await gotoValues({ axisOrders: [] }, 'Дизайн');
     await screen.findByText('Нет привязок');
     expect(within(getPanel()).queryByRole('spinbutton')).not.toBeInTheDocument();
-    await user.selectOptions(within(getPanel()).getByRole('combobox'), '2');
+    await user.selectOptions(within(getPanel()).getByRole('combobox', { name: 'Тип продукции' }), '2');
     await user.click(within(getPanel()).getByText('+ Добавить'));
     expect(await screen.findByText('Вставить ось в цепочку')).toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalledWith('/api/v1/catalog/axis-orders/', expect.objectContaining({ method: 'POST' }));
@@ -635,6 +657,78 @@ describe('ParameterEditorPage — AxisOrderPanel', () => {
     await user.click(within(getPanel()).getByText('✕'));
     expect(await screen.findByText('Убрать ось из цепочки')).toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining('/axis-orders/300/'), expect.objectContaining({ method: 'DELETE' }));
+  });
+});
+
+describe('ParameterEditorPage — AxisOrderPanel: тип привязки (override)', () => {
+  // Привязка общей reference-оси, переопределённая на classifier в этом типе
+  const classifierOrder = {
+    id: 310, product_type: 1, product_type_name: 'Калорифер', order: 5,
+    axis_type: 'reference', override_axis_type: 'classifier', effective_axis_type: 'classifier',
+  };
+
+  const gotoValues = async (overrides = {}, axisName = 'Мощность') => {
+    apiFetch.mockImplementation(routeFetch({ values: [], axisOrders: [], ...overrides }));
+    const user = userEvent.setup();
+    render(<ParameterEditorPage />);
+    await selectProductType(user);
+    await user.click(await screen.findByText(axisName));
+    await screen.findByText('Привязка к типам продукции (AxisOrder)');
+    return user;
+  };
+
+  const getPanel = () => screen.getByText('Привязка к типам продукции (AxisOrder)').parentElement;
+
+  it('effective_axis_type решает, показывать order или «в цепочке», и удаление идёт через цепочку', async () => {
+    const user = await gotoValues({ axisOrders: [classifierOrder] });
+    expect(within(getPanel()).queryByText('order: 5')).not.toBeInTheDocument();
+    expect(within(getPanel()).getByText('· в цепочке')).toBeInTheDocument();
+    expect(within(getPanel()).getByRole('combobox', { name: 'Тип оси для Калорифер' })).toHaveValue('classifier');
+
+    await user.click(within(getPanel()).getByText('✕'));
+    expect(await screen.findByText('Убрать ось из цепочки')).toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('/axis-orders/310/'), expect.objectContaining({ method: 'DELETE' })
+    );
+  });
+
+  it('переключение привязки на классификационную: PATCH override, вставка в цепочку, отмена возвращает тип', async () => {
+    const refOrder = { id: 311, product_type: 1, product_type_name: 'Калорифер', order: 5,
+      axis_type: 'reference', override_axis_type: '', effective_axis_type: 'reference' };
+    const user = await gotoValues({ axisOrders: [refOrder], axisDetail: { id: 11, axis_type: 'reference' } });
+
+    await user.selectOptions(within(getPanel()).getByRole('combobox', { name: 'Тип оси для Калорифер' }), 'classifier');
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/axis-orders/311/'),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ override_axis_type: 'classifier' }) })
+    ));
+    expect(await screen.findByText('Вставить ось в цепочку')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Отмена'));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/axis-orders/311/'),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ override_axis_type: '' }) })
+    ));
+  });
+
+  it('добавление общей reference-оси как классификационной: POST с override, затем вставка; отмена откатывает привязку', async () => {
+    const user = await gotoValues({ axisOrders: [], axisDetail: { id: 11, axis_type: 'reference' } });
+    await screen.findByText('Нет привязок');
+
+    await user.selectOptions(within(getPanel()).getByRole('combobox', { name: 'Тип продукции' }), '2');
+    await user.selectOptions(within(getPanel()).getByRole('combobox', { name: 'Тип оси в этом типе' }), 'classifier');
+    await user.click(within(getPanel()).getByText('+ Добавить'));
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/catalog/axis-orders/', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ product_type: '2', axis: 11, order: 2, override_axis_type: 'classifier' }),
+    })));
+    expect(await screen.findByText('Вставить ось в цепочку')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Отмена'));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/axis-orders/999/'), expect.objectContaining({ method: 'DELETE' })
+    ));
   });
 });
 

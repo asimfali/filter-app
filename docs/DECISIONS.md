@@ -298,3 +298,28 @@
   поиска, `reload` с текущим запросом).
 
 
+
+## 2026-12-08 — diam_RK: тип оси действует по привязке (override_axis_type)
+
+- Контракт `drf_catalog_service` (шина, 2026-12-08): одна общая ось `diam_RK`;
+  глобально `reference`, в Вентиляторах `classifier`. В `/axis-orders/` появились
+  `override_axis_type` (writable, `""` — наследовать) и `effective_axis_type`
+  (read-only); `/parameter-axes/?product_type=<id>&include_shared=1` отдаёт
+  `axis_type` уже эффективным для типа.
+- Решение в `AxisOrderPanel` (`src/pages/ParameterEditorPage.jsx`):
+  - `axis_type` из списка осей — effective для выбранного типа, поэтому глобальный
+    тип берём отдельным `GET /parameter-axes/<id>/`; от него зависит, показывать
+    ли управление override (только для глобально reference-оси).
+  - Действия по строке привязки решаются по `effective_axis_type` привязки:
+    классификационная — операциями с цепочкой, справочная — `order` + DELETE.
+  - Переключение типа привязки — `PATCH /axis-orders/<id>/` только с
+    `override_axis_type`; перевод reference → classifier открывает вставку в
+    цепочку, отмена возвращает прежний тип.
+  - Добавление общей reference-оси как классификационной: сначала
+    `POST /axis-orders/` с `override_axis_type="classifier"` (иначе chain/apply
+    отвечает `NOT_CLASSIFIER`), затем вставка в цепочку; отмена вставки удаляет
+    созданную привязку.
+- Следствия: `axis-orders` без `effective_axis_type` (старые фикстуры, кэш)
+  трактуются как тип оси — обратная совместимость. Тесты —
+  `src/pages/__tests__/ParameterEditorPage.test.jsx`, блок
+  «AxisOrderPanel: тип привязки (override)».
