@@ -1,22 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { externalApi } from '../../api/external';
 import useTaskPolling from '../../hooks/useTaskPolling';
 import { envelopeError } from '../../utils';
+import { groupByProductType } from '../../utils/missingProducts';
 import ConfirmModal from '../common/ConfirmModal';
 
-// Типы продукции из папок синхронизации: [{slug, name}] в порядке появления
-const groupByProductType = (configs) => {
-    const seen = new Map();
-    configs.forEach(c => {
-        if (c.product_type_slug && !seen.has(c.product_type_slug)) {
-            seen.set(c.product_type_slug, { slug: c.product_type_slug, name: c.product_type_name || c.product_type_slug });
-        }
-    });
-    return [...seen.values()];
-};
-
 // Проверка «Товары, которых нет в 1С» одного типа и снятие найденных с активных (external.sync_catalog)
-function TypeCheck({ type }) {
+// checkToken — счётчик из футера («Проверить все»): каждое изменение запускает проверку этого типа
+function TypeCheck({ type, checkToken = 0 }) {
     const [result, setResult] = useState(null);     // результат задачи {configs, errors, missing}
     const [checked, setChecked] = useState(new Set());
     const [confirming, setConfirming] = useState(false);
@@ -37,6 +28,17 @@ function TypeCheck({ type }) {
         setActionError('');
         start(() => externalApi.missingProducts(type.slug), 'Не удалось запустить проверку');
     };
+
+    // «Проверить все» из футера присылает новый токен; check/busy пересоздаются каждым
+    // рендером, поэтому кладём свежие версии в ref, а эффект вешаем только на токен
+    const checkRef = useRef(check);
+    checkRef.current = check;
+    const busyRef = useRef(busy);
+    busyRef.current = busy;
+    useEffect(() => {
+        // уже идущую проверку не перезапускаем
+        if (checkToken && !busyRef.current) checkRef.current();
+    }, [checkToken]);
 
     const toggle = (id) => setChecked(prev => {
         const n = new Set(prev);
@@ -66,6 +68,9 @@ function TypeCheck({ type }) {
     const missing = result?.missing || [];
     const errors = result?.errors || [];
     const hasErrors = errors.length > 0;
+    // новый бэкенд: checked — сколько товаров отправлено в 1С одним запросом;
+    // старый: счётчик по папкам в configs[].count
+    const hasChecked = result?.checked != null;
 
     return (
         <div className="space-y-2">
@@ -85,7 +90,9 @@ function TypeCheck({ type }) {
             {result && (
                 <div className="text-xs space-y-2">
                     <p className="text-gray-500 dark:text-gray-400">
-                        Папок опрошено: {result.configs?.length ?? 0}, товаров в 1С: {(result.configs || []).reduce((s, c) => s + c.count, 0)}
+                        {hasChecked
+                            ? <>Проверено товаров: {result.checked}, нет в 1С: {missing.length}</>
+                            : <>Папок опрошено: {result.configs?.length ?? 0}, товаров в 1С: {(result.configs || []).reduce((s, c) => s + (c.count ?? 0), 0)}</>}
                     </p>
 
                     {hasErrors && (
@@ -144,7 +151,7 @@ function TypeCheck({ type }) {
     );
 }
 
-export default function MissingProductsPanel({ configs }) {
+export default function MissingProductsPanel({ configs, checkToken = 0 }) {
     const types = groupByProductType(configs);
     if (!types.length) return null;
     return (
@@ -152,7 +159,7 @@ export default function MissingProductsPanel({ configs }) {
             <h3 className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
                 Товары, которых нет в 1С
             </h3>
-            {types.map(t => <TypeCheck key={t.slug} type={t} />)}
+            {types.map(t => <TypeCheck key={t.slug} type={t} checkToken={checkToken} />)}
         </div>
     );
 }

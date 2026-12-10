@@ -340,3 +340,25 @@
   после применения. Ответ без новых полей работает как раньше.
 - Следствия: `src/pages/VariantEditorPage.jsx` (`strategyText`, `strategyShort`),
   тесты — `src/pages/__tests__/VariantEditorPage.test.jsx`, блок «автоподбор».
+
+## 2026-12-10 — «Товары, которых нет в 1С»: ответ с `checked` и кнопка «Проверить все»
+
+- Контекст: портал (`drf_catalog_service`) перестал обходить папки 1С и проверяет
+  коды одним запросом; в ответе `missing-products` вместо `configs[].count`
+  приходит `checked` (сколько наших активных товаров отправлено на проверку).
+- Решение на фронте: строка результата выбирается по `result.checked != null` —
+  новый ответ рендерит «Проверено товаров: N, нет в 1С: M», старый без `checked`
+  остаётся на «Папок опрошено / товаров в 1С» по `configs[].count`. Так UI можно
+  выкатывать раньше портала. `checked: 0` показывается как 0 (проверка на null,
+  не на truthy).
+- Кнопка «Проверить все» в футере окна «Синхронизировать каталог» (рядом с
+  «Запустить все», только в режиме `catalog`) запускает проверку всех типов
+  одним нажатием: `SyncModal` держит счётчик `missingCheckToken`, панель
+  пробрасывает его в каждый `TypeCheck`, эффект по токену вызывает проверку.
+  Уже идущие проверки не перезапускаются (`busy` в ref). Кнопка задизейблена,
+  когда в списке нет папок с `product_type_slug`.
+- Следствия: `src/components/sync/MissingProductsPanel.jsx`,
+  `src/components/sync/SyncModal.jsx`, общий `groupByProductType` вынесен в
+  `src/utils/missingProducts.js`; тесты — `MissingProductsPanel.test.jsx`
+  (новый/старый ответ, checkToken), `SyncModal.test.jsx` (блок «catalog:
+  «Проверить все»»).
