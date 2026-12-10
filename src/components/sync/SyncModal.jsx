@@ -9,6 +9,7 @@ import { IconLink, IconClock } from '../common/Icons';
 import Modal from '../common/Modal';
 import ConfirmModal from '../common/ConfirmModal';
 import MissingProductsPanel from './MissingProductsPanel';
+import { groupByProductType } from '../../utils/missingProducts';
 
 // ─── Конфигурация режимов ─────────────────────────────────────────────────
 
@@ -286,6 +287,8 @@ export default function SyncModal({ user, onClose, mode }) {
     const [items, setItems] = useState([]);
     const [results, setResults] = useState({});
     const [runningAll, setRunningAll] = useState(false);
+    // «Проверить все» (catalog): токен для панели «Товары, которых нет в 1С»
+    const [missingCheckToken, setMissingCheckToken] = useState(0);
     const [taskIds, setTaskIds] = useState({});
     const [opts, setOpts] = useState({});
     const [files, setFiles] = useState({});
@@ -546,6 +549,7 @@ export default function SyncModal({ user, onClose, mode }) {
     if (!can(user, config.permission)) return null;
 
     const anyLoading = Object.values(results).some(r => r.loading);
+    const missingTypesCount = mode === 'catalog' ? groupByProductType(items).length : 0;
 
     return (
         <Modal title={config.title} onClose={onClose} maxWidth={mode === 'catalog' ? 'md' : 'sm'} scrollBody closeOnBackdropClick
@@ -559,6 +563,18 @@ export default function SyncModal({ user, onClose, mode }) {
                                     ${config.btnColor}`}>
                         {runningAll ? 'Запуск всех...' : 'Запустить все'}
                     </button>
+                    {mode === 'catalog' && (
+                        <button
+                            onClick={() => setMissingCheckToken(n => n + 1)}
+                            disabled={missingTypesCount === 0}
+                            className="shrink-0 px-3 py-2 text-sm font-medium rounded-lg
+                                       bg-neutral-100 dark:bg-neutral-800
+                                       text-gray-600 dark:text-gray-400
+                                       hover:bg-neutral-200 dark:hover:bg-neutral-700
+                                       disabled:opacity-40 transition-colors">
+                            Проверить все
+                        </button>
+                    )}
                     <button
                         onClick={onClose}
                         className="px-3 py-2 text-sm rounded-lg
@@ -788,7 +804,7 @@ export default function SyncModal({ user, onClose, mode }) {
                         );
                     })}
                 </div>
-                {mode === 'catalog' && <MissingProductsPanel configs={items} />}
+                {mode === 'catalog' && <MissingProductsPanel configs={items} checkToken={missingCheckToken} />}
             {confirmState && (
                 <ConfirmModal message={<span className="whitespace-pre-line">{confirmState.message}</span>}
                     onConfirm={() => { confirmState.resolve(true); setConfirmState(null); }}
