@@ -479,4 +479,78 @@ describe('VariantEditorPage — автоподбор', () => {
     expect(await screen.findByText('Подходящих правил/совпадений нет')).toBeInTheDocument();
     expect(screen.queryByText('Применить')).not.toBeInTheDocument();
   });
+
+  it('предпросмотр по осям: логика, базовые оси и пропущенные', async () => {
+    externalApi.applyVariantRules
+      .mockResolvedValueOnce(ok({
+        success: true,
+        data: {
+          strategy: 'axes',
+          base_axes: [
+            { id: 1, code: 'TYPE', name: 'Серия' },
+            { id: 2, code: 'diam_RK', name: 'Диаметр РК' },
+            { id: 3, code: 'DD', name: 'Коэффициент диаметра' },
+          ],
+          total: 10,
+          linked: 3,
+          skipped: 7,
+          skipped_missing_axis: 2,
+          errors: [],
+          pairs: [{ id: 1, name: 'ВЦ4-70-2,5ЛЕВ', parent_id: 9, parent_name: 'ВЦ4-70-2,5' }],
+        },
+      }))
+      .mockResolvedValueOnce(ok({ success: true, data: { strategy: 'axes', linked: 3, errors: [] } }));
+    const user = await setup();
+    await user.click(screen.getByText('Автоподбор'));
+    expect(await screen.findByText('Логика: по осям — Серия, Диаметр РК, Коэффициент диаметра')).toBeInTheDocument();
+    expect(screen.getByText('Пропущено без значений базовых осей: 2')).toBeInTheDocument();
+    await user.click(screen.getByText('Применить'));
+    expect(await screen.findByText('✓ Привязано: 3 (по осям)')).toBeInTheDocument();
+  });
+
+  it('предпросмотр по правилам: regex без списка осей', async () => {
+    externalApi.applyVariantRules
+      .mockResolvedValueOnce(ok({
+        success: true,
+        data: {
+          strategy: 'regex',
+          total: 5,
+          linked: 2,
+          errors: [],
+          pairs: [{ id: 1, name: 'ВЦ14-1', parent_id: 9, parent_name: 'ВЦ 14' }],
+        },
+      }))
+      .mockResolvedValueOnce(ok({ success: true, data: { strategy: 'regex', linked: 2, errors: [] } }));
+    const user = await setup();
+    await user.click(screen.getByText('Автоподбор'));
+    expect(await screen.findByText('Логика: по правилам')).toBeInTheDocument();
+    await user.click(screen.getByText('Применить'));
+    expect(await screen.findByText('✓ Привязано: 2 (по правилам)')).toBeInTheDocument();
+  });
+
+  it('strategy none — подсказка вместо модалки', async () => {
+    externalApi.applyVariantRules.mockResolvedValue(ok({
+      success: true,
+      data: { strategy: 'none', total: 5, linked: 0, errors: [], skipped_missing_axis: 5 },
+    }));
+    const user = await setup();
+    await user.click(screen.getByText('Автоподбор'));
+    expect(await screen.findByText('Не настроены ни базовые оси, ни правила')).toBeInTheDocument();
+    expect(screen.queryByText('Применить')).not.toBeInTheDocument();
+  });
+
+  it('старый ответ без strategy не ломает превью и флеш', async () => {
+    externalApi.applyVariantRules
+      .mockResolvedValueOnce(ok({
+        success: true,
+        data: { total: 5, linked: 2, errors: [], pairs: [{ id: 1, name: 'ВЦ14-1', parent_id: 9, parent_name: 'ВЦ 14' }] },
+      }))
+      .mockResolvedValueOnce(ok({ success: true, data: { total: 5, linked: 2, errors: [] } }));
+    const user = await setup();
+    await user.click(screen.getByText('Автоподбор'));
+    expect(await screen.findByText('Будет привязано 2 исполнений (из 5)')).toBeInTheDocument();
+    expect(screen.queryByText(/^Логика:/)).not.toBeInTheDocument();
+    await user.click(screen.getByText('Применить'));
+    expect(await screen.findByText('✓ Привязано: 2')).toBeInTheDocument();
+  });
 });
