@@ -175,6 +175,25 @@ function useFlash() {
     return { msg, flash };
 }
 
+// ─── Логика автоподбора ───────────────────────────────────────────────────
+
+function strategyText(result) {
+    if (result?.strategy === 'regex') return 'по правилам';
+    if (result?.strategy === 'axes') {
+        const names = (result.base_axes || [])
+            .map(axis => axis.name || axis.code)
+            .filter(Boolean);
+        return names.length ? `по осям — ${names.join(', ')}` : 'по осям';
+    }
+    return '';
+}
+
+function strategyShort(result) {
+    if (result?.strategy === 'regex') return 'по правилам';
+    if (result?.strategy === 'axes') return 'по осям';
+    return '';
+}
+
 // ─── Главная страница ─────────────────────────────────────────────────────
 
 export default function VariantEditorPage({ onBack }) {
@@ -227,17 +246,26 @@ export default function VariantEditorPage({ onBack }) {
         );
         setAutoBusy(false);
         const res = data?.data;
-        if (!ok || !data?.success || res?.errors?.length || (dryRun && !res?.pairs)) {
+        if (!ok || !data?.success || res?.errors?.length) {
             flash(data?.error || res?.errors?.[0] || 'Ошибка автоподбора', false);
             return;
         }
         if (dryRun) {
+            if (res?.strategy === 'none') {
+                flash('Не настроены ни базовые оси, ни правила', false);
+                return;
+            }
+            if (!res?.pairs) {
+                flash('Ошибка автоподбора', false);
+                return;
+            }
             if (!res.linked) { flash('Подходящих правил/совпадений нет', false); return; }
             setAutoPreview(res);
             return;
         }
         setAutoPreview(null);
-        flash(`✓ Привязано: ${res.linked}`);
+        const short = strategyShort(res);
+        flash(`✓ Привязано: ${res.linked}${short ? ` (${short})` : ''}`);
         setSelected(new Set());
         parents.load();
         free.load();
@@ -665,6 +693,18 @@ export default function VariantEditorPage({ onBack }) {
                         />
                     }
                 >
+                    <div className="mb-3 space-y-1">
+                        {autoPreview.strategy && (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                                Логика: {strategyText(autoPreview)}
+                            </p>
+                        )}
+                        {autoPreview.skipped_missing_axis > 0 && (
+                            <p className="text-xs text-amber-600 dark:text-amber-400">
+                                Пропущено без значений базовых осей: {autoPreview.skipped_missing_axis}
+                            </p>
+                        )}
+                    </div>
                     <ul className="text-sm space-y-1">
                         {autoPreview.pairs.map(p => (
                             <li key={p.id} className="text-gray-900 dark:text-white">
