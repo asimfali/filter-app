@@ -8,6 +8,8 @@ import { IconSave } from '../components/common/Icons';
 import { useModals } from '../hooks/useModals';
 import { useColumnPrefs } from '../hooks/useColumnPrefs';
 import ColumnSettingsButton from '../components/catalog/ColumnSettingsButton';
+import SpecSetsModal from '../components/catalog/SpecSetsModal';
+import { findDefaultSetId, setScopeLabel } from '../utils/specSets';
 
 const API_BASE = '/api/v1/catalog';
 
@@ -21,6 +23,7 @@ export default function SpecEditorPage({
 }) {
     const { user } = useAuth();
     const canPushTo1C = can(user, PERM.CATALOG_PUSH_TO_1C);
+    const canEditSets = can(user, PERM.CATALOG_SPEC_SET_WRITE);
     const { showConfirm, modals } = useModals();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -45,6 +48,8 @@ export default function SpecEditorPage({
     const [draftName, setDraftName] = useState('');
     const [savingDraft, setSavingDraft] = useState(false);
     const [draftSaved, setDraftSaved] = useState(false);
+    const [setsOpen, setSetsOpen] = useState(false);
+    const [activeSetId, setActiveSetId] = useState(null);
     const { columns, toggle, reorder } = useColumnPrefs(
         'spec_editor', [], data?.definitions || [], [],
     );
@@ -57,19 +62,33 @@ export default function SpecEditorPage({
         }
     }, []);
 
-    useEffect(() => {
+    const loadSpecs = useCallback(({ resetSet = false, silent = false } = {}) => {
         if (!productIds?.length) return;
-        setLoading(true);
+        if (!silent) setLoading(true);
         setError(null);
 
         catalogApi.specsBulk(productIds)
             .then(({ data: json }) => {
-                if (json.success) setData(json.data);
-                else setError(json.error || 'Ошибка загрузки');
+                if (!json.success) {
+                    setError(json.error || 'Ошибка загрузки');
+                    return;
+                }
+                const next = json.data;
+                setData(next);
+                setActiveSetId(prev => {
+                    if (resetSet) return findDefaultSetId(next);
+                    const nextSets = next.sets || [];
+                    if (prev != null && nextSets.some(s => String(s.id) === String(prev))) return prev;
+                    return findDefaultSetId(next);
+                });
             })
             .catch(() => setError('Ошибка сети'))
-            .finally(() => setLoading(false));
+            .finally(() => { if (!silent) setLoading(false); });
     }, [productIds]);
+
+    useEffect(() => {
+        loadSpecs({ resetSet: true });
+    }, [loadSpecs]);
 
     // Снять выделение по клику вне таблицы
     useEffect(() => {
@@ -507,9 +526,15 @@ export default function SpecEditorPage({
     if (!data) return null;
 
     const { products } = data;
+    const sets = (data.sets || []).filter(s => !Array.isArray(s.definition_ids) || s.definition_ids.length > 0);
+    const activeSet = sets.find(s => String(s.id) === String(activeSetId)) || null;
+    const activeSetDefIds = activeSet
+        ? new Set((activeSet.definition_ids || []).map(String))
+        : null;
     const defById = Object.fromEntries(data.definitions.map(d => [String(d.id), d]));
     const definitions = columns
-        .filter(c => c.visible && defById[c.id])
+        .filter(c => c.visible && defById[c.id]
+            && (!activeSetDefIds || activeSetDefIds.has(String(c.id))))
         .map(c => defById[c.id]);
 
     return (
@@ -546,6 +571,43 @@ export default function SpecEditorPage({
                 </div>
 
                 <div className="flex items-center gap-3">
+                    {sets.length > 0 && (
+                        <select
+                            aria-label="Набор характеристик"
+                            value={activeSetId != null ? String(activeSetId) : ''}
+                            onChange={e => setActiveSetId(e.target.value === '' ? null : e.target.value)}
+                            className="px-2 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600
+                                       bg-white dark:bg-neutral-800 text-gray-900 dark:text-white
+                                       focus:outline-none focus:ring-1 focus:ring-blue-500 max-w-56"
+                        >
+                            <option value="">Все доступные ({data.definitions.length})</option>
+                            {[...sets].sort((a, b) => {
+                                const so = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+                                return so !== 0 ? so : String(a.name || '').localeCompare(String(b.name || ''));
+                            }).map(set => {
+                                const count = typeof set.applicable_product_count === 'number'
+                                    ? ` — ${set.applicable_product_count} из ${products.length}`
+                                    : '';
+                                return (
+                                    <option key={set.id} value={String(set.id)} title={setScopeLabel(set)}>
+                                        {set.name}{count}
+                                    </option>
+                                );
+                            })}
+                        </select>
+                    )}
+                    {canEditSets && (
+                        <button
+                            type="button"
+                            onClick={() => setSetsOpen(true)}
+                            title="Наборы характеристик"
+                            className="px-3 py-2 text-sm rounded-lg bg-neutral-100 dark:bg-neutral-800
+                                       text-gray-700 dark:text-gray-300 hover:bg-neutral-200
+                                       dark:hover:bg-neutral-700 transition-colors"
+                        >
+                            Наборы
+                        </button>
+                    )}
                     <ColumnSettingsButton columns={columns} onToggle={toggle} onReorder={reorder} />
                     {saveResult && !saveResult.error && (
                         <span className="text-xs text-emerald-600 dark:text-emerald-400">
@@ -762,6 +824,16 @@ export default function SpecEditorPage({
                     </tbody>
                 </table>
             </div>
+
+            {setsOpen && (
+                <SpecSetsModal
+                    productTypeId={data.product_type_id}
+                    onClose={(changed) => {
+                        setSetsOpen(false);
+                        if (changed) loadSpecs({ resetSet: false, silent: true });
+                    }}
+                />
+            )}
 
             {modals}
         </div>

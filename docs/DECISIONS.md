@@ -362,3 +362,32 @@
   `src/utils/missingProducts.js`; тесты — `MissingProductsPanel.test.jsx`
   (новый/старый ответ, checkToken), `SyncModal.test.jsx` (блок «catalog:
   «Проверить все»»).
+
+## 2026-12-17 — наборы характеристик (SpecSet): применимость по оси+значениям, настройка модалкой
+
+- Контекст: «Редактору характеристик» нужны именованные наборы колонок для
+  разных серий/подтипов (например «Гибкие вставки» — это значение оси
+  `automatics`, а не тип продукции). Решили не привязывать набор к одному полю
+  `series`, а задавать применимость общими условиями «ось = набор значений»
+  (AND; пусто = общий набор типа). Настройка — модалкой в `filter-app`, не в
+  админке бэкенда; бэк отвечает CRUD API + валидацией + правом
+  `catalog.spec_set.write`.
+- Контракт `drf_catalog_service`: модели `SpecSet` (+ `items`,
+  `conditions(axis, values M2M)`), CRUD `/api/v1/catalog/spec-sets/`,
+  read-only `/spec-definitions/?product_type=`, расширение `specs-bulk`
+  (`sets[]` с `definition_ids`, `definitions[].group`, `default_set_id`).
+  Резолв для товара: активные наборы типа, все условия совпали; побеждает
+  наиболее специфичный (больше условий); для пачки `default_set_id` — только
+  если у всех товаров один и тот же резолв, иначе null.
+- Фронт: `SpecEditorPage` — селектор набора из `data.sets` (дефолт из
+  `default_set_id`/`is_default`), scope-фильтр по `definition_ids` поверх
+  `useColumnPrefs` (prefs видимости/порядка не перетираются); кнопка «Наборы»
+  только с правом, открывает `SpecSetsModal` (условия ось+чипы значений,
+  состав определений с группировкой/поиском, save/delete/duplicate через
+  `catalogApi.specSets*`). `ColumnSettingsModal` получил поиск и группировку
+  по `group`; `useColumnPrefs` пробрасывает `group`/`name` в колонки.
+  `specs-bulk` без `sets`/`group` деградирует к прежнему поведению.
+- Следствия: `src/components/catalog/SpecSetsModal.jsx`,
+  `src/utils/specSets.js`, `src/api/catalog.js`, `src/utils/permissions.js`;
+  тесты — `SpecSetsModal.test.jsx`, `SpecEditorPage.test.jsx`,
+  `ColumnSettingsModal.test.jsx`.

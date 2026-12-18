@@ -202,6 +202,39 @@ export const catalogApi = {
         return { ok: res.ok, data: await res.json() };
     },
 
+    // ── Наборы характеристик (SpecSet) ───────────────────────────────────
+
+    async specDefinitions(productTypeId) {
+        const res = await apiFetch(`${BASE}/spec-definitions/?product_type=${productTypeId}`);
+        return { ok: res.ok, status: res.status, data: await res.json() };
+    },
+
+    async specSets(productTypeId) {
+        const res = await apiFetch(`${BASE}/spec-sets/?product_type=${productTypeId}`);
+        return { ok: res.ok, status: res.status, data: await res.json() };
+    },
+
+    async specSetCreate(payload) {
+        const res = await apiFetch(`${BASE}/spec-sets/`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+        return { ok: res.ok, status: res.status, data: await res.json() };
+    },
+
+    async specSetUpdate(id, payload) {
+        const res = await apiFetch(`${BASE}/spec-sets/${id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        });
+        return { ok: res.ok, status: res.status, data: await res.json() };
+    },
+
+    async specSetRemove(id) {
+        const res = await apiFetch(`${BASE}/spec-sets/${id}/`, { method: 'DELETE' });
+        return { ok: res.ok, status: res.status, data: res.status === 204 ? null : await res.json() };
+    },
+
     async previewBulk(productIds, stageId = null) {
         const res = await apiFetch(`${BASE}/products/preview-bulk/`, {
             method: 'POST',
@@ -364,8 +397,11 @@ export const catalogApi = {
         return { ok: res.ok, data: await res.json() };
     },
 
-    async parameterAxes(productTypeId = null) {
-        const q = productTypeId ? `?product_type=${productTypeId}` : '';
+    async parameterAxes(productTypeId = null, includeShared = false) {
+        const params = new URLSearchParams();
+        if (productTypeId) params.set('product_type', productTypeId);
+        if (productTypeId && includeShared) params.set('include_shared', '1');
+        const q = params.toString() ? `?${params}` : '';
         const res = await apiFetch(`${BASE}/parameter-axes/${q}`);
         return { ok: res.ok, data: await res.json() };
     },
