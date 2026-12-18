@@ -4,7 +4,14 @@ import { authApi } from '../api/auth';
 function buildDefault(axes, defs, docTypes) {
     return [
         ...axes.map(a => ({ type: 'axis', id: String(a.id), label: a.name, visible: true })),
-        ...defs.map(d => ({ type: 'spec', id: String(d.id), label: d.display_name, visible: true })),
+        ...defs.map(d => ({
+            type: 'spec',
+            id: String(d.id),
+            label: d.display_name,
+            name: d.name,
+            group: d.group || null,
+            visible: true,
+        })),
         ...docTypes.map(d => ({ type: 'docs', id: d.code, label: d.name, visible: true })),
     ];
 }

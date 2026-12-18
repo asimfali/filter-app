@@ -26,6 +26,7 @@ export const PERM = {
     CATALOG_PUSH_GTIN_TO_1C: 'catalog.push_gtin_to_1c', // отдельное от push_to_1c: юр. значимая запись GTIN для Честного знака
     CATALOG_SERIES_MANAGE: 'catalog.series.manage',
     CATALOG_SPEC_WRITE: 'catalog.spec.write',
+    CATALOG_SPEC_SET_WRITE: 'catalog.spec_set.write',
 
     // bom
     BOM_DEFECT_VIEW: 'bom.defect.view',
