@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mediaApi } from '../media';
+import { apiFetch } from '../auth';
 
 vi.mock('../auth', () => ({ apiFetch: vi.fn(), tokenStorage: { getAccess: () => 't' } }));
 
@@ -39,5 +40,17 @@ describe('mediaApi.uploadDocument', () => {
         const fd2 = fetch.mock.calls[1][1].body;
         expect(fd2.has('name')).toBe(false);
         expect(fd2.has('doc_number')).toBe(false);
+    });
+});
+
+describe('mediaApi.reorderDocumentFiles', () => {
+    it('PATCH /documents/{id}/files/order/ с массивом имён файлов', async () => {
+        apiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true, files: ['b.webp', 'a.webp'] }) });
+        const res = await mediaApi.reorderDocumentFiles(7, ['b.webp', 'a.webp']);
+        expect(apiFetch).toHaveBeenCalledWith('/api/v1/media/documents/7/files/order/', {
+            method: 'PATCH',
+            body: JSON.stringify({ files: ['b.webp', 'a.webp'] }),
+        });
+        expect(res).toEqual({ ok: true, status: 200, data: { success: true, files: ['b.webp', 'a.webp'] } });
     });
 });

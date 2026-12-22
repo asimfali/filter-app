@@ -85,6 +85,62 @@ export default function DocumentCard({ item, canDelete, canManageFilters, axes, 
   // Ключа нет — нет права registry.view; null — тип не ведётся в реестре
   const [registry, setRegistry] = useState(item.registry);
 
+  // Порядок файлов: локально для оптимистичного drag&drop, с бэка приходит
+  // уже отсортированным по file_order (новые файлы — в конце).
+  const [files, setFiles] = useState(item.current || []);
+  const [dragIdx, setDragIdx] = useState(null);
+  const [overIdx, setOverIdx] = useState(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderError, setOrderError] = useState('');
+
+  useEffect(() => {
+    setFiles(item.current || []);
+  }, [item]);
+
+  const canReorder = canRename && files.length > 1;
+
+  const handleDragStart = (index) => {
+    if (savingOrder) return;
+    setOrderError('');
+    setDragIdx(index);
+  };
+
+  const handleDragOver = (index) => {
+    if (dragIdx === null || dragIdx === index) return;
+    setOverIdx(index);
+  };
+
+  const handleDragLeave = (index) => {
+    setOverIdx(idx => (idx === index ? null : idx));
+  };
+
+  const handleDragEnd = () => {
+    setDragIdx(null);
+    setOverIdx(null);
+  };
+
+  const handleDrop = async (targetIdx) => {
+    const fromIdx = dragIdx;
+    setDragIdx(null);
+    setOverIdx(null);
+    if (fromIdx === null || fromIdx === targetIdx || savingOrder) return;
+
+    const previous = files;
+    const next = [...files];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(targetIdx, 0, moved);
+
+    setFiles(next);
+    setSavingOrder(true);
+    setOrderError('');
+    const { ok, data } = await mediaApi.reorderDocumentFiles(item.id, next.map(f => f.name));
+    setSavingOrder(false);
+    if (!ok || data?.success === false) {
+      setFiles(previous);
+      setOrderError(data?.error || 'Не удалось сохранить порядок файлов');
+    }
+  };
+
   const handleDeleteDocument = async () => {
     if (!confirming) { setConfirming(true); return; }
     setDeleting(true);
@@ -185,7 +241,7 @@ export default function DocumentCard({ item, canDelete, canManageFilters, axes, 
 
       {/* Файлы */}
       <div className="px-5 py-3 space-y-1">
-        {item.current.length === 0 ? (
+        {files.length === 0 ? (
           <DropZone
             docTypeId={item.doc_type.id}
             externalId={item.external_id}
@@ -193,17 +249,37 @@ export default function DocumentCard({ item, canDelete, canManageFilters, axes, 
           />
         ) : (
           <>
-            {item.current.map(f =>
+            {files.map((f, idx) =>
               <FileRow
                 key={f.rel_path}
                 file={f}
-                siblings={item.current}
+                siblings={files}
                 docTypeId={item.doc_type.id}
                 externalId={item.external_id}
                 canDelete={canDelete}
                 onDeleted={onDeleted}
                 onOpenViewer={onOpenViewer}
+                reorder={{
+                  canReorder,
+                  index: idx,
+                  active: dragIdx !== null,
+                  isDragging: dragIdx === idx,
+                  isOver: overIdx === idx,
+                  onDragStart: handleDragStart,
+                  onDragOver: handleDragOver,
+                  onDragLeave: handleDragLeave,
+                  onDrop: handleDrop,
+                  onDragEnd: handleDragEnd,
+                }}
               />
+            )}
+            {orderError && (
+              <div className="text-xs text-red-500 dark:text-red-400 px-3 py-1">
+                {orderError}
+              </div>
+            )}
+            {savingOrder && (
+              <div className="text-xs text-gray-400 px-3 py-1">Сохранение порядка…</div>
             )}
             <AddFileRow
               docTypeId={item.doc_type.id}
