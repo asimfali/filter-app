@@ -14,6 +14,7 @@ vi.mock('../../../api/media', () => ({
         deleteFile: vi.fn(),
         deleteDocument: vi.fn(),
         renameDocument: vi.fn(),
+        reorderDocumentFiles: vi.fn(),
         downloadFile: vi.fn(),
         bulkCreateDocuments: vi.fn(),
         searchDocuments: vi.fn(),
@@ -179,6 +180,65 @@ describe('DocumentsPage — FileRow', () => {
         await user.click(screen.getByText('Отмена'));
         expect(screen.queryByText('Удалить?')).not.toBeInTheDocument();
         expect(mediaApi.deleteFile).not.toHaveBeenCalled();
+    });
+});
+
+describe('DocumentsPage — порядок файлов (drag&drop)', () => {
+    const twoFiles = [
+        { rel_path: 'g/a.webp', name: 'a.webp', size: '1 KB' },
+        { rel_path: 'g/b.webp', name: 'b.webp', size: '1 KB' },
+    ];
+
+    it('перетаскивание меняет порядок и сохраняет через reorderDocumentFiles', async () => {
+        mediaApi.reorderDocumentFiles.mockResolvedValue(ok({ success: true, files: ['b.webp', 'a.webp'] }));
+        await renderWithDocs([makeDoc({ id: 7, current: twoFiles })]);
+        const rowA = screen.getByText('a.webp').closest('div[draggable="true"]');
+        const rowB = screen.getByText('b.webp').closest('div[draggable="true"]');
+        expect(rowA).not.toBeNull();
+        expect(rowB).not.toBeNull();
+
+        fireEvent.dragStart(rowA);
+        fireEvent.dragOver(rowB);
+        fireEvent.drop(rowB);
+
+        await waitFor(() => expect(mediaApi.reorderDocumentFiles).toHaveBeenCalledWith(7, ['b.webp', 'a.webp']));
+        const names = screen.getAllByText(/\.webp$/).map(el => el.textContent);
+        expect(names).toEqual(['b.webp', 'a.webp']);
+    });
+
+    it('ошибка сохранения возвращает прежний порядок и показывает текст ошибки', async () => {
+        mediaApi.reorderDocumentFiles.mockResolvedValue({ ok: false, status: 400, data: { error: 'Нет прав' } });
+        await renderWithDocs([makeDoc({ id: 7, current: twoFiles })]);
+        const rowA = screen.getByText('a.webp').closest('div[draggable="true"]');
+        const rowB = screen.getByText('b.webp').closest('div[draggable="true"]');
+
+        fireEvent.dragStart(rowA);
+        fireEvent.dragOver(rowB);
+        fireEvent.drop(rowB);
+
+        expect(await screen.findByText('Нет прав')).toBeInTheDocument();
+        const names = screen.getAllByText(/\.webp$/).map(el => el.textContent);
+        expect(names).toEqual(['a.webp', 'b.webp']);
+    });
+
+    it('один файл — ручки перетаскивания нет', async () => {
+        await renderWithDocs([makeDoc({ current: [twoFiles[0]] })]);
+        expect(screen.queryByTitle('Перетащите, чтобы изменить порядок')).not.toBeInTheDocument();
+        expect(document.querySelectorAll('div[draggable="true"]')).toHaveLength(0);
+    });
+
+    it('без права на изменение документа (и без upload_permission_code) — перетаскивание недоступно', async () => {
+        useAuth.mockReturnValue({ user: withPerms('portal.documents.delete') });
+        await renderWithDocs([makeDoc({ current: twoFiles })]);
+        expect(screen.queryByTitle('Перетащите, чтобы изменить порядок')).not.toBeInTheDocument();
+        expect(document.querySelectorAll('div[draggable="true"]')).toHaveLength(0);
+    });
+
+    it('право типа upload_permission_code разрешает перетаскивание без portal.documents.upload', async () => {
+        useAuth.mockReturnValue({ user: withPerms('gallery.write') });
+        const galleryType = { id: 2, name: 'Галерея', upload_mode: 'normal', upload_permission_code: 'gallery.write' };
+        await renderWithDocsGroup(galleryType, [makeDoc({ id: 7, doc_type: galleryType, current: twoFiles })]);
+        expect(screen.getAllByTitle('Перетащите, чтобы изменить порядок')).toHaveLength(2);
     });
 });
 

@@ -391,3 +391,32 @@
   `src/utils/specSets.js`, `src/api/catalog.js`, `src/utils/permissions.js`;
   тесты — `SpecSetsModal.test.jsx`, `SpecEditorPage.test.jsx`,
   `ColumnSettingsModal.test.jsx`.
+
+## 2026-12-22 — Документы: ручной порядок файлов (drag&drop) и передача на сайт
+
+- Контекст: на `/documents` в карточке документа нужно задавать порядок
+  файлов/картинок перетаскиванием. Портал раньше отдавал `current` по mtime
+  desc, внешний сайт — по имени файла; порядок нигде не хранился.
+- Контракт `drf_catalog_service` (готов на ветке `dev`, миграция
+  `media_library.0040_document_file_order`): `Document.file_order` (JSONField,
+  basename текущих файлов), `GET /api/v1/media/documents/` отдаёт `current`
+  в этом порядке + поле `file_order`, новые файлы дописываются в конец;
+  `PATCH /api/v1/media/documents/<id>/files/order/` с `{"files": [...]}`
+  (право `doc_type.upload_permission_code`, fallback `portal.documents.upload`;
+  дубли/чужие/несуществующие имена — 400, пропущенные дописываются в конец),
+  ответ `{"success": true, "files": [...]}`. Порядок уходит в payload
+  `documents.updated` ключом `file_order`; задачу на поддержку в `site`
+  drf_catalog_service передал отдельным письмом (модель + сортировка файлов
+  папки, первое фото галереи = первый в порядке).
+- Фронт: `DocumentCard` держит локальный порядок `files` (синхронизируется с
+  `item.current` при обновлении документа) и оптимистично меняет его при
+  drag&drop (ручка `⠿`, строки `draggable` в `FileRow`); при drop вызывает
+  `mediaApi.reorderDocumentFiles`, при ошибке возвращает прежний порядок и
+  показывает `data.error`. Перетаскивание доступно при праве как у rename и
+  больше одного текущего файла; в drag-режиме `FileRow` не показывает
+  подсветку загрузки, а drop без `files` (внутренний drag) игнорируется
+  `DropZone`/`AddFileRow`/`FileRow`, чтобы не пытаться загрузить `undefined`.
+- Следствия: `src/api/media.js` (`reorderDocumentFiles`),
+  `src/pages/documents/DocumentCard.jsx`, `src/pages/documents/FileRow.jsx`;
+  тесты — `DocumentsPage.test.jsx` (перетаскивание, откат по ошибке, права,
+  один файл), `media.test.js` (URL/метод/тело запроса).

@@ -12,7 +12,9 @@ export function DropZone({ docTypeId, externalId, onUploaded }) {
     e.preventDefault();
     e.stopPropagation();
     setDraggingOver(false);
-    await upload(e.dataTransfer.files[0], docTypeId, externalId);
+    const dropped = e.dataTransfer?.files;
+    if (!dropped?.length) return;
+    await upload(dropped[0], docTypeId, externalId);
   };
 
   return (
@@ -55,7 +57,9 @@ export function AddFileRow({ docTypeId, externalId, onUploaded }) {
     e.preventDefault();
     e.stopPropagation();
     setDraggingOver(false);
-    await upload(e.dataTransfer.files[0], docTypeId, externalId);
+    const dropped = e.dataTransfer?.files;
+    if (!dropped?.length) return;
+    await upload(dropped[0], docTypeId, externalId);
   };
 
   const handleFileSelect = async (e) => {
@@ -99,11 +103,12 @@ export function AddFileRow({ docTypeId, externalId, onUploaded }) {
 }
 
 export default function FileRow({ file, siblings = [], dimmed = false, canDelete = false,
-  onDeleted, onOpenViewer, docTypeId, externalId }) {
+  onDeleted, onOpenViewer, docTypeId, externalId, reorder = null }) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
   const { upload, uploading, uploadResult } = useCommonDocUpload({ onUploaded: onDeleted });
+  const reordering = Boolean(reorder?.active);
 
   const getMtlPath = () => {
     if (!file.name.toLowerCase().endsWith('.obj')) return null;
@@ -163,13 +168,29 @@ export default function FileRow({ file, siblings = [], dimmed = false, canDelete
     setConfirming(false);
   };
 
+  const handleDragStart = (e) => {
+    if (!reorder?.canReorder) return;
+    e.stopPropagation();
+    e.dataTransfer?.setData?.('text/plain', file.name);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    reorder.onDragStart?.(reorder.index);
+  };
+
   const handleDragOver = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (reordering) {
+      reorder.onDragOver?.(reorder.index);
+      return;
+    }
     setDraggingOver(true);
   };
 
   const handleDragLeave = (e) => {
+    if (reordering) {
+      if (!e.currentTarget.contains(e.relatedTarget)) reorder.onDragLeave?.(reorder.index);
+      return;
+    }
     if (!e.currentTarget.contains(e.relatedTarget)) {
       setDraggingOver(false);
     }
@@ -178,8 +199,18 @@ export default function FileRow({ file, siblings = [], dimmed = false, canDelete
   const handleDrop = async (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (reordering) {
+      reorder.onDrop?.(reorder.index);
+      return;
+    }
     setDraggingOver(false);
-    await upload(e.dataTransfer.files[0], docTypeId, externalId);
+    const dropped = e.dataTransfer?.files;
+    if (!dropped?.length) return;
+    await upload(dropped[0], docTypeId, externalId);
+  };
+
+  const handleDragEnd = () => {
+    if (reorder?.canReorder) reorder.onDragEnd?.();
   };
 
   return (
@@ -187,13 +218,28 @@ export default function FileRow({ file, siblings = [], dimmed = false, canDelete
       className={`flex flex-col py-2 px-3 rounded-lg transition-colors group
        ${draggingOver
           ? 'bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-400'
-          : 'hover:bg-neutral-50 dark:hover:bg-neutral-800'
+          : reorder?.isOver
+            ? 'bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-400'
+            : reorder?.isDragging
+              ? 'opacity-50'
+              : 'hover:bg-neutral-50 dark:hover:bg-neutral-800'
         }`}
+      draggable={Boolean(reorder?.canReorder)}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       <div className="flex items-center justify-between">
+        {reorder?.canReorder && (
+          <span
+            className="text-gray-300 dark:text-gray-600 text-xs cursor-grab select-none mr-2 shrink-0"
+            title="Перетащите, чтобы изменить порядок"
+          >
+            ⠿
+          </span>
+        )}
         <a href="#" onClick={handleClick} className="flex items-center gap-2 flex-1 min-w-0">
           {/* Иконка зависит от типа */}
           {(() => {
