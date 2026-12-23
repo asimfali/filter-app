@@ -154,6 +154,8 @@ export const externalApi = {
     resolveGs1Item: (id, action, productId = null) =>
         gs1Request('POST', `${GS1_BASE}/items/${id}/resolve/`,
             { action, ...(productId && { product_id: productId }) }),
+    bulkResolveGs1Items: (ids, action = 'assign') =>
+        gs1Request('POST', `${GS1_BASE}/items/bulk-resolve/`, { ids, action }),
     startGs1Sync: (applyMatches = false) =>
         gs1Request('POST', `${GS1_BASE}/runs/start/`, { apply_matches: applyMatches }),
     getGs1Runs: (params) => gs1Request('GET', `${GS1_BASE}/runs/${qs(params)}`),

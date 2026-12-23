@@ -7,7 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('../../api/external', () => ({
-    externalApi: { getGs1Items: vi.fn(), getGs1Summary: vi.fn() },
+    externalApi: { getGs1Items: vi.fn(), getGs1Summary: vi.fn(), bulkResolveGs1Items: vi.fn() },
 }));
 vi.mock('../../components/sync/Gs1RunPanel', () => ({ default: () => <div data-testid="run-panel" /> }));
 vi.mock('../../components/sync/Gs1ItemModal', () => ({
@@ -136,6 +136,83 @@ describe('Gs1Page', () => {
         externalApi.getGs1Items.mockResolvedValue({ ok: false, status: 403, data: { detail: 'Нет прав' } });
         render(<Gs1Page />);
         expect(await screen.findByText('Нет прав')).toBeInTheDocument();
+    });
+
+    describe('массовый разбор «Предложено»', () => {
+        const proposedRow = (over = {}) => row({
+            status: 'new', reason: '', candidates_count: 1,
+            product: null, product_name: null, proposed_product_name: 'Товар-кандидат', ...over,
+        });
+
+        it('«Предложено»: чекбоксы, «выбрать все», proposed_product_name и «Назначить выбранные»', async () => {
+            asUser('external.gs1_resolve');
+            externalApi.getGs1Items.mockResolvedValue(ok({
+                count: 2,
+                results: [
+                    proposedRow({ id: 11, proposed_product_name: 'Товар-кандидат' }),
+                    proposedRow({ id: 12, proposed_product_name: 'Второй товар' }),
+                ],
+            }));
+            externalApi.bulkResolveGs1Items.mockResolvedValue(ok({ applied: 2, errors: [] }));
+            render(<Gs1Page />);
+            await screen.findAllByText('Завеса тепловая');
+
+            fireEvent.click(screen.getByRole('button', { name: /Предложено/ }));
+            expect(await screen.findByText('Товар-кандидат')).toBeInTheDocument();
+            expect(screen.getByText('Второй товар')).toBeInTheDocument();
+
+            const checkboxes = within(screen.getByRole('table')).getAllByRole('checkbox');
+            expect(checkboxes).toHaveLength(3); // шапка + 2 строки
+            expect(screen.getByRole('button', { name: 'Назначить выбранные (0)' })).toBeDisabled();
+
+            fireEvent.click(checkboxes[0]); // выбрать все
+            expect(screen.getByRole('button', { name: 'Назначить выбранные (2)' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Игнорировать выбранные (2)' })).toBeEnabled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Назначить выбранные (2)' }));
+            await waitFor(() => expect(externalApi.bulkResolveGs1Items).toHaveBeenCalledWith([11, 12], 'assign'));
+            expect(await screen.findByText(/Назначено: 2\./)).toBeInTheDocument();
+            // после выполнения: таблица/счётчики перезагружены, выбор сброшен
+            await waitFor(() => expect(externalApi.getGs1Items.mock.calls.length).toBeGreaterThanOrEqual(2));
+            expect(externalApi.getGs1Summary.mock.calls.length).toBeGreaterThanOrEqual(2);
+            expect(screen.getByRole('button', { name: 'Назначить выбранные (0)' })).toBeDisabled();
+        });
+
+        it('«Игнорировать выбранные» шлёт action=ignore и показывает ошибки из data.errors', async () => {
+            asUser('external.gs1_resolve');
+            externalApi.getGs1Items.mockResolvedValue(ok({
+                count: 2,
+                results: [proposedRow({ id: 21 }), proposedRow({ id: 22 })],
+            }));
+            externalApi.bulkResolveGs1Items.mockResolvedValue(ok({
+                applied: 1,
+                errors: [{ id: 22, gtin: '4600000000022', code: 'not_unique_candidate', message: 'Несколько кандидатов' }],
+            }));
+            render(<Gs1Page />);
+            await screen.findAllByText('Завеса тепловая');
+            fireEvent.click(screen.getByRole('button', { name: /Предложено/ }));
+            await screen.findAllByText('Товар-кандидат');
+
+            const checkboxes = within(screen.getByRole('table')).getAllByRole('checkbox');
+            fireEvent.click(checkboxes[1]);
+            fireEvent.click(checkboxes[2]);
+            fireEvent.click(screen.getByRole('button', { name: 'Игнорировать выбранные (2)' }));
+
+            await waitFor(() => expect(externalApi.bulkResolveGs1Items).toHaveBeenCalledWith([21, 22], 'ignore'));
+            expect(await screen.findByText(/Игнорировано: 1, ошибок: 1/)).toBeInTheDocument();
+            expect(screen.getByText('Несколько кандидатов (not_unique_candidate)')).toBeInTheDocument();
+            expect(screen.getByText('4600000000022')).toBeInTheDocument();
+        });
+
+        it('чекбоксов нет на вкладках «Конфликты» и «Новые»', async () => {
+            asUser('external.gs1_resolve');
+            render(<Gs1Page />);
+            await screen.findByText('Завеса тепловая');
+            expect(within(screen.getByRole('table')).queryAllByRole('checkbox')).toHaveLength(0);
+            fireEvent.click(screen.getByRole('button', { name: /^Новые/ }));
+            await waitFor(() => expect(lastParams()).toMatchObject({ status: 'new', has_candidates: 'false' }));
+            expect(within(screen.getByRole('table')).queryAllByRole('checkbox')).toHaveLength(0);
+        });
     });
 
     describe('отправка GTIN в 1С', () => {

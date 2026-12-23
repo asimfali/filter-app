@@ -57,6 +57,17 @@ describe('externalApi — ГС1', () => {
         expect(apiFetch.mock.calls[1][1].body).toBe(JSON.stringify({ action: 'assign', product_id: 9 }));
     });
 
+    it('bulkResolveGs1Items: POST bulk-resolve с ids и action (по умолчанию assign)', async () => {
+        respond(200, { success: true, data: { applied: 1, errors: [] } });
+        await externalApi.bulkResolveGs1Items([1, 2], 'ignore');
+        expect(apiFetch).toHaveBeenCalledWith(
+            '/api/v1/external/gs1/items/bulk-resolve/',
+            { method: 'POST', body: JSON.stringify({ ids: [1, 2], action: 'ignore' }) },
+        );
+        await externalApi.bulkResolveGs1Items([3]);
+        expect(apiFetch.mock.calls[1][1].body).toBe(JSON.stringify({ ids: [3], action: 'assign' }));
+    });
+
     it('startGs1Sync: по умолчанию dry-run', async () => {
         respond(200, { success: true, data: { task_id: 'x' } });
         await externalApi.startGs1Sync();
