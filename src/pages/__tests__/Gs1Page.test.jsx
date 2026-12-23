@@ -97,7 +97,33 @@ describe('Gs1Page', () => {
         await waitFor(() => expect(lastParams().reason).toBe('gtin_taken'));
 
         fireEvent.click(screen.getByRole('button', { name: /Не найдены/ }));
-        await waitFor(() => expect(lastParams()).toMatchObject({ status: 'unmatched', reason: '' }));
+        await waitFor(() => expect(lastParams()).toMatchObject({ status: 'unmatched', has_candidates: 'false', reason: '' }));
+    });
+
+    it('«С подсказками» и «Не найдены» разделены по has_candidates, порядок вкладок и счётчики summary', async () => {
+        asUser('external.gs1_resolve');
+        externalApi.getGs1Summary.mockResolvedValue(ok({
+            ...summary,
+            by_status: { ...summary.by_status, unmatched: 10 },
+            unmatched_with_hints: 3,
+        }));
+        render(<Gs1Page />);
+        await screen.findByText('Завеса тепловая');
+
+        expect(screen.getByRole('button', { name: /С подсказками\s*3/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Не найдены\s*7/ })).toBeInTheDocument();
+
+        const labels = ['Конфликты', 'Предложено', 'С подсказками', 'Не найдены', 'Новые', 'Игнорируемые', 'Сопоставленные'];
+        const buttons = screen.getAllByRole('button');
+        const indexes = labels.map(l => buttons.findIndex(b => b.textContent.startsWith(l)));
+        expect(indexes.every(i => i >= 0)).toBe(true);
+        expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+
+        fireEvent.click(screen.getByRole('button', { name: /С подсказками/ }));
+        await waitFor(() => expect(lastParams()).toMatchObject({ status: 'unmatched', has_candidates: 'true' }));
+
+        fireEvent.click(screen.getByRole('button', { name: /Не найдены/ }));
+        await waitFor(() => expect(lastParams()).toMatchObject({ status: 'unmatched', has_candidates: 'false' }));
     });
 
     it('поиск уходит в запрос с debounce и сбрасывает страницу', async () => {

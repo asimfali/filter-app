@@ -442,3 +442,18 @@
   `src/components/sync/Gs1ItemModal.jsx`; тесты — `Gs1Page.test.jsx`
   (выбор/выбрать все, assign/ignore, итог/ошибки, права/вкладки),
   `Gs1ItemModal.test.jsx` (reopen для matched без товара), `external.test.js`.
+
+## 2026-12-23 — ГС1: вкладка «С подсказками»
+
+- Контекст: бэкенд добавил в `GET /api/v1/external/gs1/items/summary/`
+  `unmatched_with_hints`; фильтр `?status=unmatched&has_candidates=true|false`
+  уже работает.
+- Решение: `Gs1Page` делит «Не найдены» на две вкладки по образцу
+  «Предложено»/«Новые»: «С подсказками» (`status=unmatched, has_candidates=true`,
+  счётчик `unmatched_with_hints`) и «Не найдены» (`has_candidates=false`,
+  счётчик `by_status.unmatched - unmatched_with_hints`, с фолбэком на старое
+  поле, если `unmatched_with_hints` ещё не пришло). Порядок вкладок:
+  Конфликты, Предложено, С подсказками, Не найдены, Новые, Игнорируемые,
+  Сопоставленные.
+- Следствия: `src/pages/Gs1Page.jsx` (`TABS`), `Gs1Page.test.jsx`
+  (счётчики, порядок вкладок, параметры фильтров).
