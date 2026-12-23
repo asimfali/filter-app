@@ -457,3 +457,23 @@
   Сопоставленные.
 - Следствия: `src/pages/Gs1Page.jsx` (`TABS`), `Gs1Page.test.jsx`
   (счётчики, порядок вкладок, параметры фильтров).
+
+## 2026-12-23 — AxisOrder: override_filter_rules для общих справочных осей
+
+- Контекст: бэкенд добавил `AxisOrder.override_filter_rules` (`null` — наследовать
+  `filter_rules` оси, `{}` — показывать всегда, объект `{parentParam, parentAxisId,
+  allowedValues}` — своё правило для типа) и `effective_filter_rules`;
+  редактирование через `PATCH /api/v1/catalog/axis-orders/<id>/` разрешено при
+  `effective_axis_type === 'reference'`. `parameter-axes/?product_type=<id>&include_shared=1`
+  отдаёт оси типа + общие с эффективными правилами.
+- Решение: в `AxisOrderPanel` (`ParameterEditorPage.jsx`) для строк с
+  `effective_axis_type === 'reference'` добавлен селектор режима правила
+  («Как у оси» → `null`, «Показывать всегда» → `{}`, «Своё правило» → редактор
+  родительской оси и значений с кнопкой «Сохранить правило») и краткая сводка в
+  списке (`наследуется` / `без условия` / `своё правило`, helper
+  `axisOrderRuleMode`). `FilterRulesEditor` для правила AxisOrder грузит оси
+  типа + общие (`?product_type=<id>&include_shared=1`) и восстанавливает
+  выбранную ось по `parentAxisId`, затем по `parentParam`.
+- Следствия: `src/pages/ParameterEditorPage.jsx`,
+  `src/pages/__tests__/ParameterEditorPage.test.jsx` (unit helper + UI-сценарий
+  inherit/always/custom и PATCH тела).
