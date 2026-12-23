@@ -15,11 +15,13 @@ import Gs1BulkResolvePanel from '../components/sync/Gs1BulkResolvePanel';
 
 const PAGE_SIZE = 50;
 // «Предложено» — new с кандидатом (результат dry-run), «Новые» — new без кандидатов;
+// «С подсказками» — unmatched с кандидатами, «Не найдены» — unmatched без них.
 // count — ключ счётчика во вкладке из summary.
 const TABS = [
     { id: 'conflict', label: 'Конфликты', params: { status: 'conflict' }, count: s => s.by_status?.conflict },
-    { id: 'unmatched', label: 'Не найдены', params: { status: 'unmatched' }, count: s => s.by_status?.unmatched },
     { id: 'proposed', label: 'Предложено', params: { status: 'new', has_candidates: 'true' }, count: s => s.proposals },
+    { id: 'unmatched-hints', label: 'С подсказками', params: { status: 'unmatched', has_candidates: 'true' }, count: s => s.unmatched_with_hints },
+    { id: 'unmatched', label: 'Не найдены', params: { status: 'unmatched', has_candidates: 'false' }, count: s => (s.by_status?.unmatched ?? 0) - (s.unmatched_with_hints ?? 0) },
     { id: 'new', label: 'Новые', params: { status: 'new', has_candidates: 'false' } },
     { id: 'ignored', label: 'Игнорируемые', params: { status: 'ignored' } },
     { id: 'matched', label: 'Сопоставленные', params: { status: 'matched' } },
