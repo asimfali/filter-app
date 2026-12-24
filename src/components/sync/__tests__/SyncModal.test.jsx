@@ -814,6 +814,44 @@ describe('SyncModal — dxf_import mode', () => {
 
     expect(await screen.findByText('✗ Ошибка импорта', {}, { timeout: 3000 })).toBeInTheDocument();
   }, 8000);
+
+  it('XLSX: accept принимает .xlsx, External ID скрыт с подсказкой', async () => {
+    await setup();
+    const input = document.getElementById('dxf-file-dxf');
+    expect(input.getAttribute('accept')).toBe('.dxf,.xlsx,.json');
+    expect(input.multiple).toBe(true);
+
+    attachFile('Канальные_90_графики.xlsx');
+
+    expect(screen.queryByPlaceholderText('External ID (если пусто — из имени файла)')).not.toBeInTheDocument();
+    expect(screen.getByText('External ID — из заголовков листов')).toBeInTheDocument();
+  });
+
+  it('XLSX: импорт сразу без dxfCheckExists, product из имени без .xlsx, merge=false', async () => {
+    await setup();
+    const file = attachFile('Канальные_90_графики.xlsx');
+    selectionApi.dxfImportUpload.mockResolvedValue(respOk({ success: true, data: { task_id: 'tX' } }));
+
+    await act(async () => { fireEvent.click(screen.getByText('Импортировать')); await Promise.resolve(); await Promise.resolve(); });
+
+    expect(selectionApi.dxfCheckExists).not.toHaveBeenCalled();
+    expect(selectionApi.dxfImportUpload).toHaveBeenCalledWith(
+      [file], 'Канальные_90_графики', 20.0, true, false, undefined
+    );
+  });
+
+  it('XLSX: поллинг COMPLETED с charts_total → "✓ Файлов: X, графиков: N, ошибок: Y"', async () => {
+    await setup();
+    attachFile('Канальные_90_графики.xlsx');
+    selectionApi.dxfImportUpload.mockResolvedValue(respOk({ success: true, data: { task_id: 'tX' } }));
+    await act(async () => { fireEvent.click(screen.getByText('Импортировать')); await Promise.resolve(); await Promise.resolve(); });
+
+    selectionApi.dxfImportStatus.mockResolvedValue(
+      respOk({ success: true, data: { status: 'COMPLETED', files_done: 1, files_failed: 0, result: { charts_total: 17 } } })
+    );
+
+    expect(await screen.findByText('✓ Файлов: 1, графиков: 17, ошибок: 0', {}, { timeout: 3000 })).toBeInTheDocument();
+  }, 8000);
 });
 
 describe('SyncModal — Медиа → S3', () => {

@@ -173,7 +173,7 @@ describe('ProfileModal — кнопки открытия SyncModal / PassportSyn
     ['Обновить цены', 'prices'],
     ['Синхронизировать каталог', 'catalog'],
     ['Импорт характеристик PDF', 'extract'],
-    ['Импорт DXF (аэродинамика)', 'dxf_import'],
+    ['Импорт графиков (DXF, XLSX)', 'dxf_import'],
   ])('кнопка "%s" открывает SyncModal с mode=%s и текущим user', async (buttonText, expectedMode) => {
     const user = userEvent.setup();
     await renderProfile({ user: allPermsUser });
