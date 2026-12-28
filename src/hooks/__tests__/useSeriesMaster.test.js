@@ -302,6 +302,84 @@ describe('useSeriesMaster — generateItems (эффект на шаге 5)', () 
     expect(item.baseName).toBe('КЭВ-TE7');
     expect(item.name).toBe('КЭВ-TE7');
   });
+
+  it('buildName: axis_value с prefix/suffix/skip_values', async () => {
+    const config = {
+      ...configBase,
+      prefix: '',
+      fixed_axes: [],
+      varies_axes: ['DD', 'temp'],
+      heating_axis_code: '',
+      has_power: false,
+      power_not_required_for: [],
+      axes: {
+        DD: { name: 'DD', values: [{ id: 30, value: '1' }, { id: 31, value: '0,9' }] },
+        temp: { name: 'Температура', values: [{ id: 40, value: '400' }] },
+      },
+      name_positions: [
+        { type: 'axis_value', axis_code: 'DD', prefix: 'К=', skip_values: ['1'] },
+        { type: 'literal', value: ' ' },
+        { type: 'axis_value', axis_code: 'temp', suffix: 'гр' },
+      ],
+    };
+    const { result } = renderHook(() => useSeriesMaster());
+    await loadConfig(result, config);
+    act(() => { result.current.next(); });
+    act(() => { result.current.setVariesSelection('DD', config.axes.DD.values); });
+    act(() => { result.current.setVariesSelection('temp', config.axes.temp.values); });
+    act(() => { result.current.next(); result.current.next(); result.current.next(); });
+
+    expect(result.current.items.map(i => i.name)).toEqual(['К=0,9 400гр', ' 400гр']);
+  });
+
+  it('buildName: axis_value с separator/part разбивает ВРН-ДУ вокруг диаметра', async () => {
+    const config = {
+      ...configBase,
+      prefix: '',
+      fixed_axes: ['TYPE'],
+      varies_axes: ['diam_RK', 'DD', 'rpm', 'temp'],
+      heating_axis_code: '',
+      has_power: true,
+      has_network: false,
+      power_not_required_for: [],
+      axes: {
+        TYPE: { name: 'Серия', values: [{ id: 1, value: 'ВРН-ДУ' }] },
+        diam_RK: { name: 'Диаметр', values: [{ id: 2, value: '2,5' }] },
+        DD: { name: 'DD', values: [{ id: 3, value: '0,9' }] },
+        rpm: { name: 'Обороты', values: [{ id: 4, value: '1500' }] },
+        temp: { name: 'Температура', values: [{ id: 5, value: '400' }] },
+      },
+      name_positions: [
+        { type: 'axis_value', axis_code: 'TYPE', separator: '-', part: 0 },
+        { type: 'literal', value: '-' },
+        { type: 'axis_value', axis_code: 'diam_RK' },
+        { type: 'axis_value', axis_code: 'TYPE', separator: '-', part: 1, prefix: ' ' },
+        { type: 'literal', value: ' ' },
+        { type: 'power' },
+        { type: 'literal', value: '/' },
+        { type: 'axis_value', axis_code: 'rpm' },
+        { type: 'axis_value', axis_code: 'DD', prefix: ' К=', skip_values: ['1'] },
+        { type: 'axis_value', axis_code: 'temp', prefix: ' ', suffix: 'гр' },
+      ],
+    };
+    const { result } = renderHook(() => useSeriesMaster());
+    await loadConfig(result, config);
+    act(() => { result.current.setFixedValue('TYPE', { id: 1, value: 'ВРН-ДУ' }); });
+    act(() => {
+      result.current.setVariesSelection('diam_RK', config.axes.diam_RK.values);
+      result.current.setVariesSelection('DD', config.axes.DD.values);
+      result.current.setVariesSelection('rpm', config.axes.rpm.values);
+      result.current.setVariesSelection('temp', config.axes.temp.values);
+    });
+    act(() => {
+      result.current.next();
+      result.current.next();
+      result.current.next();
+      result.current.next();
+    });
+
+    expect(result.current.items[0].baseName).toBe('ВРН-2,5 ДУ {мощность}/1500 К=0,9 400гр');
+  });
 });
 
 describe('useSeriesMaster — addPowerRow/updateItem/removeItem', () => {
@@ -341,6 +419,10 @@ describe('useSeriesMaster — addPowerRow/updateItem/removeItem', () => {
     act(() => { result.current.updateItem(localId, 'power', '6.0'); });
     expect(result.current.items[0].name).toContain('6');
     expect(result.current.items[0].name).not.toContain('6,0');
+
+    act(() => { result.current.updateItem(localId, 'power', '0,12'); });
+    expect(result.current.items[0].name).toContain('0,12');
+    expect(result.current.items[0].name).not.toContain('{мощность}');
   });
 
   it('updateItem(networkDigit) подставляет новую цифру сети в name/baseName', async () => {
@@ -397,6 +479,17 @@ describe('useSeriesMaster — buildPayload/submit', () => {
     expect(payload.code_positions['1']).toEqual({ type: 'axis_digit', axis_code: 'length' });
     expect(payload.items).toHaveLength(1);
     expect(payload.items[0]).toMatchObject({ power: 5, network_digit: expect.any(String) });
+  });
+
+  it('updateItemSpec сохраняет характеристику изделия в spec_values payload', async () => {
+    const { result } = renderHook(() => useSeriesMaster());
+    await gotoStep5(result);
+    const localId = result.current.items[0].localId;
+    act(() => { result.current.updateItem(localId, 'power', '5'); });
+    act(() => { result.current.updateItemSpec(localId, 51, ' АИР56А4 '); });
+
+    const payload = result.current.buildPayload();
+    expect(payload.items[0].spec_values).toEqual({ '51': 'АИР56А4' });
   });
 
   it('submit: happy path создаёт шаблон, грузит правила, создаёт изделия и переходит на шаг 7', async () => {
