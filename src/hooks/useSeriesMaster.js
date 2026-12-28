@@ -23,6 +23,8 @@ export function useSeriesMaster() {
     // Шаг 1
     const [productType, setProductType] = useState(null);  // {id, name}
     const [masterConfig, setMasterConfig] = useState(null); // ответ /master-config/
+    const [masterConfigs, setMasterConfigs] = useState([]); // список конфигов типа
+    const [keyAxes, setKeyAxes] = useState([]); // оси-селекторы и все их значения типа
     const [configLoading, setConfigLoading] = useState(false);
 
     // Шаг 2 — фиксированные оси: axis_code → {id, value}
@@ -51,52 +53,143 @@ export function useSeriesMaster() {
     // Загрузка конфига при выборе типа продукции
     // ------------------------------------------------------------------
 
-    useEffect(() => {
-        if (!productType) return;
-
-        setConfigLoading(true);
+    const resetMasterState = useCallback(() => {
         setMasterConfig(null);
         setFixedValues({});
         setVariesSelections({});
         setItems([]);
         setRules([]);
+        setPositions([]);
+        setAxisDigitMaps({});
+    }, []);
 
-        catalogApi.masterConfig(productType.id).then(({ ok, data }) => {
+    const applyMasterConfig = useCallback((config) => {
+        setMasterConfig(config);
+
+        // Инициализируем positions из name_positions конфига.
+        // Для конструктора кода берём только axis_digit позиции.
+        const axisDigitPositions = config.name_positions
+            .filter(p => p.type === 'axis_digit')
+            .map((p, i) => ({
+                pos: String(i + 1),
+                type: 'axis_digit',
+                axis_code: p.axis_code,
+                digits: p.digits || 1,
+            }));
+
+        // Полные позиции для code_positions (бэкенд)
+        const fullPositions = config.name_positions.map((p, i) => ({
+            pos: String(i + 1),
+            ...p,
+        }));
+        setPositions(fullPositions);
+
+        // Пустые маппинги для axis_digit осей
+        const maps = {};
+        for (const p of axisDigitPositions) {
+            maps[p.axis_code] = [];
+        }
+        setAxisDigitMaps(maps);
+
+        // Конфиг с селектором серии сам подставляет своё фиксированное значение:
+        // оператор выбрал серию — ось TYPE/серия уже заполнена.
+        const prefilled = {};
+        if (
+            config.key_axis_code
+            && config.key_value_id != null
+            && (config.fixed_axes || []).includes(config.key_axis_code)
+        ) {
+            prefilled[config.key_axis_code] = {
+                id: config.key_value_id,
+                value: config.key_value,
+            };
+        }
+        setFixedValues(prefilled);
+    }, []);
+
+    const loadMasterConfigById = useCallback(async (configId) => {
+        setConfigLoading(true);
+        setError(null);
+        try {
+            const { ok, data } = await catalogApi.masterConfigDetail(configId);
             if (ok && data.success) {
-                const config = data.data;
-                setMasterConfig(config);
-
-                // Инициализируем positions из name_positions конфига
-                // Берём только axis_digit позиции для конструктора кода
-                const axisDigitPositions = config.name_positions
-                    .filter(p => p.type === 'axis_digit')
-                    .map((p, i) => ({
-                        pos: String(i + 1),
-                        type: 'axis_digit',
-                        axis_code: p.axis_code,
-                        digits: p.digits || 1,
-                    }));
-
-                // Полные позиции для code_positions (бэкенд)
-                const fullPositions = config.name_positions.map((p, i) => ({
-                    pos: String(i + 1),
-                    ...p,
-                }));
-
-                setPositions(fullPositions);
-
-                // Инициализируем пустые маппинги для axis_digit осей
-                const maps = {};
-                for (const p of axisDigitPositions) {
-                    maps[p.axis_code] = [];
-                }
-                setAxisDigitMaps(maps);
+                applyMasterConfig(data.data);
             } else {
                 setError('Конфиг мастера не найден для этого типа продукции');
             }
+        } catch (e) {
+            setError(e.message);
+        } finally {
+            setConfigLoading(false);
+        }
+    }, [applyMasterConfig]);
+
+    const selectMasterConfig = useCallback(async (configId) => {
+        resetMasterState();
+        setSavedTemplateId(null);
+        setResult(null);
+        await loadMasterConfigById(configId);
+    }, [loadMasterConfigById, resetMasterState]);
+
+    useEffect(() => {
+        if (!productType) return;
+
+        setError(null);
+        setConfigLoading(true);
+        resetMasterState();
+        setMasterConfigs([]);
+        setKeyAxes([]);
+        setSavedTemplateId(null);
+        setResult(null);
+
+        const load = async () => {
+            // В тестах/старых интеграциях может быть только masterConfig(typeId).
+            // В рабочем приложении сначала получаем список конфигов типа.
+            if (typeof catalogApi.masterConfigs !== 'function') {
+                const { ok, data } = await catalogApi.masterConfig(productType.id);
+                if (ok && data.success) {
+                    applyMasterConfig(data.data);
+                } else {
+                    setError('Конфиг мастера не найден для этого типа продукции');
+                }
+                setConfigLoading(false);
+                return;
+            }
+
+            const { ok, data } = await catalogApi.masterConfigs(productType.id);
+            if (!ok || !data.success) {
+                setError('Конфиг мастера не найден для этого типа продукции');
+                setConfigLoading(false);
+                return;
+            }
+            const configs = data.data || [];
+            setMasterConfigs(configs);
+            if (typeof catalogApi.masterConfigKeyAxes === 'function') {
+                try {
+                    const keyResp = await catalogApi.masterConfigKeyAxes(productType.id);
+                    if (keyResp.ok && keyResp.data.success) {
+                        setKeyAxes(keyResp.data.data || []);
+                    }
+                } catch (e) {
+                    // Список серий необязателен — мастер работает и без него.
+                }
+            }
+            if (configs.length === 0) {
+                setError('Конфиг мастера не найден для этого типа продукции');
+                setConfigLoading(false);
+            } else if (configs.length === 1) {
+                await loadMasterConfigById(configs[0].id);
+            } else {
+                // Ждём выбора конфига в шаге 1.
+                setConfigLoading(false);
+            }
+        };
+
+        load().catch(e => {
+            setError(e.message);
             setConfigLoading(false);
         });
-    }, [productType]);
+    }, [productType, resetMasterState, applyMasterConfig, loadMasterConfigById]);
 
     // Генерация items при переходе на шаг 5
     useEffect(() => {
@@ -190,7 +283,10 @@ export function useSeriesMaster() {
         }
 
         if (step === 5) return items.length > 0;
-        if (step === 6) return rules.length > 0;
+        // Для универсального мастера правила AxisCombinationRule не обязательны:
+        // тип может разбираться обычными правилами 1С. Пустой шаг всё равно
+        // позволяет создать серию.
+        if (step === 6) return true;
 
         return true;
     }, [step, productType, masterConfig, fixedValues, axisDigitMaps, variesSelections, items, rules]);
@@ -306,6 +402,7 @@ export function useSeriesMaster() {
                 heatingCode,
                 networkDigit: networkDefault,
                 power: needsPower ? '' : null,
+                specValues: {},
                 baseName: nameTemplate,
                 name: nameTemplate.replace('?', networkDefault),
                 externalId: generateGuid(),
@@ -326,6 +423,7 @@ export function useSeriesMaster() {
                 ...source,
                 localId: `${source.localId}-copy-${Date.now()}`,
                 power: '',
+                specValues: { ...(source.specValues || {}) },
                 name: source.baseName.replace('?', source.networkDigit),
                 externalId: generateGuid(),
                 sort_order: source.sort_order + 0.1,
@@ -342,10 +440,13 @@ export function useSeriesMaster() {
             const updated = { ...item, [field]: value };
 
             if (field === 'power') {
+                const numeric = parseFloat(String(value).replace(',', '.'));
                 const powerLabel = value
-                    ? (parseFloat(value) % 1 === 0
-                        ? String(parseInt(value))
-                        : String(parseFloat(value)).replace('.', ','))
+                    ? (!Number.isNaN(numeric)
+                        ? (numeric % 1 === 0
+                            ? String(numeric)
+                            : String(numeric).replace('.', ','))
+                        : String(value))
                     : '';
                 const template = item.baseName.replace('?', item.networkDigit);
                 updated.name = powerLabel
@@ -366,6 +467,19 @@ export function useSeriesMaster() {
 
     const removeItem = useCallback((localId) => {
         setItems(prev => prev.filter(i => i.localId !== localId));
+    }, []);
+
+    const updateItemSpec = useCallback((localId, specId, value) => {
+        setItems(prev => prev.map(item => {
+            if (item.localId !== localId) return item;
+            return {
+                ...item,
+                specValues: {
+                    ...(item.specValues || {}),
+                    [String(specId)]: value,
+                },
+            };
+        }));
     }, []);
 
     // ------------------------------------------------------------------
@@ -417,7 +531,12 @@ export function useSeriesMaster() {
             .map(i => ({
                 varies_values: i.variesValues,
                 network_digit: i.networkDigit,
-                power: i.power !== null ? parseFloat(i.power) : null,
+                power: i.power !== null ? parseFloat(String(i.power).replace(',', '.')) : null,
+                spec_values: Object.fromEntries(
+                    Object.entries(i.specValues || {})
+                        .map(([key, value]) => [key, String(value ?? '').trim()])
+                        .filter(([, value]) => value !== ''),
+                ),
                 name: i.name,
                 external_id: i.externalId,
                 sort_order: i.sort_order,
@@ -435,6 +554,7 @@ export function useSeriesMaster() {
             name: nameParts.join(' '),
             prefix: masterConfig?.prefix || 'КЭВ-',
             product_type: productType?.id,
+            master_config: masterConfig?.id || null,
             fixed_values: fixedValuesPayload,
             initAxisDigitMaps,
             // Совместимость со старыми полями SeriesTemplate
@@ -488,11 +608,12 @@ export function useSeriesMaster() {
         step, next, prev, canNext, error, saving,
         productType, setProductType,
         masterConfig, configLoading,
+        masterConfigs, keyAxes, selectMasterConfig,
         fixedValues, setFixedValue,
         positions, setPositions,
         axisDigitMaps, setAxisDigitMaps,
         variesSelections, setVariesSelection,
-        items, generateItems, addPowerRow, updateItem, removeItem,
+        items, generateItems, addPowerRow, updateItem, updateItemSpec, removeItem,
         rules, setRules, loadRules,
         result, savedTemplateId, setSavedTemplateId,
         submit, buildPayload,
@@ -565,9 +686,20 @@ function buildName({ config, seriesParts, networkDigit, axisValues, axisDigits, 
             case 'network':
                 segments.push(networkDigit || '?');
                 break;
-            case 'axis_value':
-                segments.push(axisValues[pos.axis_code] || '');
+            case 'axis_value': {
+                let val = axisValues[pos.axis_code] || '';
+                if (!val || (pos.skip_values || []).includes(val)) {
+                    segments.push('');
+                } else {
+                    if (pos.separator) {
+                        const parts = String(val).split(pos.separator);
+                        const index = Number.parseInt(pos.part ?? 0, 10) || 0;
+                        val = parts[index] ?? '';
+                    }
+                    segments.push(`${pos.prefix || ''}${val}${pos.suffix || ''}`);
+                }
                 break;
+            }
             case 'axis_digit':
                 segments.push(axisDigits[pos.axis_code] || '');
                 break;

@@ -13,8 +13,11 @@ const cellCls = `w-full text-xs rounded border border-gray-200
     dark:border-gray-700 bg-white dark:bg-neutral-900
     text-gray-900 dark:text-white px-2 py-1
     focus:outline-none focus:border-blue-500`;
+const headerCls = 'text-[11px] leading-tight text-gray-400 min-w-0 break-words';
 
-export default function SeriesItemsTable({ items, masterConfig, onAddPower, onUpdate, onRemove }) {
+export default function SeriesItemsTable({
+    items, masterConfig, onAddPower, onUpdate, onUpdateSpec, onRemove,
+}) {
     const [activeLocalId, setActiveLocalId] = useState(null);
 
     if (!items.length) {
@@ -30,8 +33,9 @@ export default function SeriesItemsTable({ items, masterConfig, onAddPower, onUp
     const powerNotRequired = masterConfig?.power_not_required_for || [];
     const hasNetwork = masterConfig?.has_network ?? true;
     const hasPower = masterConfig?.has_power ?? true;
+    const itemSpecs = masterConfig?.item_specs || [];
 
-    const gridStyle = buildGridStyle(variesAxes, hasNetwork, hasPower);
+    const gridStyle = buildGridStyle(variesAxes, hasNetwork, hasPower, itemSpecs);
 
     const readyCount = items.filter(item => {
         const heatingVal = item.comboMap?.[heatingAxisCode]?.value;
@@ -45,17 +49,30 @@ export default function SeriesItemsTable({ items, masterConfig, onAddPower, onUp
     });
 
     return (
-        <div className="space-y-1 overflow-x-auto">
+        <div className="space-y-1 overflow-x-auto pb-1">
             {/* Шапка */}
-            <div style={gridStyle} className="px-3 py-1">
+            <div style={gridStyle} className="px-3 py-1 items-end">
                 {variesAxes.map(code => (
-                    <span key={code} className="text-xs text-gray-400">
+                    <span
+                        key={code}
+                        className={headerCls}
+                        title={masterConfig?.axes?.[code]?.name || code}
+                    >
                         {masterConfig?.axes?.[code]?.name || code}
                     </span>
                 ))}
-                {hasNetwork && <span className="text-xs text-gray-400">Сеть</span>}
-                {hasPower && <span className="text-xs text-gray-400">Мощность</span>}
-                <span className="text-xs text-gray-400">Название</span>
+                {hasNetwork && <span className={headerCls}>Сеть</span>}
+                {hasPower && <span className={headerCls}>Мощность, кВт</span>}
+                {itemSpecs.map(spec => (
+                    <span
+                        key={spec.id}
+                        className={headerCls}
+                        title={spec.name}
+                    >
+                        {spec.name}{spec.unit ? `, ${spec.unit}` : ''}
+                    </span>
+                ))}
+                <span className={headerCls}>Название</span>
                 <span />
             </div>
 
@@ -113,9 +130,9 @@ export default function SeriesItemsTable({ items, masterConfig, onAddPower, onUp
                                         allowCreate
                                         createEndpoint="/api/v1/catalog/power-values/"
                                         createPayload={(q) => ({ name: q })}
-                                        value={item.power
-                                            ? { id: item.power, name: `${item.power} кВт` }
-                                            : null}
+                                         value={item.power
+                                             ? { id: item.power, name: `${String(item.power).replace('.', ',')} кВт` }
+                                             : null}
                                         onSelect={v => onUpdate(item.localId, 'power', v.value)}
                                         onClear={() => onUpdate(item.localId, 'power', '')}
                                         className="flex-1 min-w-0"
@@ -132,6 +149,18 @@ export default function SeriesItemsTable({ items, masterConfig, onAddPower, onUp
                                 <span className="text-xs text-gray-400 text-center self-center">—</span>
                             )
                         )}
+
+                        {/* Характеристики исполнения (например, тип двигателя) */}
+                        {itemSpecs.map(spec => (
+                            <input
+                                key={spec.id}
+                                value={item.specValues?.[String(spec.id)] || ''}
+                                onChange={e => onUpdateSpec?.(item.localId, spec.id, e.target.value)}
+                                placeholder={spec.name}
+                                title={spec.name}
+                                className={cellCls}
+                            />
+                        ))}
 
                         {/* Название */}
                         <input
@@ -161,19 +190,25 @@ export default function SeriesItemsTable({ items, masterConfig, onAddPower, onUp
     );
 }
 
-function buildGridStyle(variesAxes, hasNetwork, hasPower) {
-    const cols = [
-        ...variesAxes.map(() => '60px'),
-        hasNetwork ? '55px' : null,
-        hasPower ? '140px' : null,
-        '1fr',    // name
-        '28px',   // delete
-    ].filter(Boolean).join(' ');
+function buildGridStyle(variesAxes, hasNetwork, hasPower, itemSpecs = []) {
+    const columns = [
+        ...variesAxes.map(() => ({ width: 92, track: 'minmax(92px, 1fr)' })),
+        hasNetwork ? { width: 56, track: '56px' } : null,
+        hasPower ? { width: 160, track: '160px' } : null,
+        ...itemSpecs.map(() => ({ width: 120, track: 'minmax(120px, 1fr)' })),
+        { width: 180, track: 'minmax(180px, 2.2fr)' },    // name
+        { width: 28, track: '28px' },   // delete
+    ].filter(Boolean);
+    const gap = 6;
+    const minWidth = columns.reduce((sum, col) => sum + col.width, 0)
+        + gap * (columns.length - 1)
+        + 24;    // px-3 слева и справа
 
     return {
         display: 'grid',
-        gridTemplateColumns: cols,
-        gap: '6px',
+        gridTemplateColumns: columns.map(col => col.track).join(' '),
+        gap: `${gap}px`,
+        minWidth: `${minWidth}px`,
         alignItems: 'center',
     };
 }
