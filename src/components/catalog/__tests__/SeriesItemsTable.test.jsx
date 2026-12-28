@@ -35,8 +35,36 @@ describe('SeriesItemsTable', () => {
     render(<SeriesItemsTable items={[itemE]} masterConfig={masterConfig} onAddPower={vi.fn()} onUpdate={vi.fn()} onRemove={vi.fn()} />);
     expect(screen.getByText('Нагрев')).toBeInTheDocument();
     expect(screen.getByText('Сеть')).toBeInTheDocument();
-    expect(screen.getByText('Мощность')).toBeInTheDocument();
+    expect(screen.getByText('Мощность, кВт')).toBeInTheDocument();
     expect(screen.getByText('Название')).toBeInTheDocument();
+  });
+
+  it('задаёт сетке минимальную ширину и оставляет горизонтальный скролл для узких экранов', () => {
+    const cfg = {
+      ...masterConfig,
+      varies_axes: ['heating', 'design', 'series'],
+      axes: {
+        heating: { name: 'Нагрев' },
+        design: { name: 'Дизайн' },
+        series: { name: 'Серия' },
+      },
+      item_specs: [{ id: 51, name: 'Тип электродвигателя', unit: '' }],
+    };
+    render(<SeriesItemsTable
+      items={[itemE]}
+      masterConfig={cfg}
+      onAddPower={vi.fn()}
+      onUpdate={vi.fn()}
+      onUpdateSpec={vi.fn()}
+      onRemove={vi.fn()}
+    />);
+
+    const header = screen.getByText('Название').parentElement;
+    const row = screen.getByDisplayValue('КЭВ-5П01').parentElement;
+    expect(header).toHaveStyle({ minWidth: '886px' });
+    expect(row).toHaveStyle({ minWidth: '886px' });
+    expect(header.parentElement).toHaveClass('overflow-x-auto');
+    expect(screen.getByText('Тип электродвигателя')).toHaveClass('break-words');
   });
 
   it('значение heating-оси подсвечивается цветом из HEATING_COLORS', () => {
@@ -91,5 +119,28 @@ describe('SeriesItemsTable', () => {
     render(<SeriesItemsTable items={[itemE]} masterConfig={cfg} onAddPower={vi.fn()} onUpdate={vi.fn()} onRemove={vi.fn()} />);
     expect(screen.queryByText('Сеть')).not.toBeInTheDocument();
     expect(screen.queryByText('Мощность')).not.toBeInTheDocument();
+  });
+
+  it('показывает и передаёт характеристики изделия (тип электродвигателя)', async () => {
+    const onUpdateSpec = vi.fn();
+    const user = userEvent.setup();
+    const cfg = {
+      ...masterConfig,
+      item_specs: [{ id: 51, name: 'Тип электродвигателя', unit: '' }],
+    };
+    const item = { ...itemE, specValues: { '51': 'АИР56А4' } };
+    render(<SeriesItemsTable
+      items={[item]}
+      masterConfig={cfg}
+      onAddPower={vi.fn()}
+      onUpdate={vi.fn()}
+      onUpdateSpec={onUpdateSpec}
+      onRemove={vi.fn()}
+    />);
+
+    expect(screen.getByText('Тип электродвигателя')).toBeInTheDocument();
+    const input = screen.getByDisplayValue('АИР56А4');
+    await user.clear(input);
+    expect(onUpdateSpec).toHaveBeenCalledWith('l1', 51, '');
   });
 });

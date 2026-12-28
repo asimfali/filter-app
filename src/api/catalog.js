@@ -416,6 +416,23 @@ export const catalogApi = {
         return { ok: res.ok, data: await res.json() };
     },
 
+    async masterConfigs(productTypeId) {
+        const params = new URLSearchParams({ product_type: productTypeId });
+        const res = await apiFetch(`${BASE}/master-configs/?${params}`);
+        return { ok: res.ok, data: await res.json() };
+    },
+
+    async masterConfigDetail(configId) {
+        const res = await apiFetch(`${BASE}/master-configs/${configId}/`);
+        return { ok: res.ok, data: await res.json() };
+    },
+
+    async masterConfigKeyAxes(productTypeId) {
+        const params = new URLSearchParams({ product_type: productTypeId });
+        const res = await apiFetch(`${BASE}/master-config-key-axes/?${params}`);
+        return { ok: res.ok, data: await res.json() };
+    },
+
     // axisId — одна ось или массив осей (axis_ids, одним запросом)
     async detachAxisFromProducts(productIds, axisId) {
         const res = await apiFetch(`${BASE}/products/detach-axis-from-products/`, {

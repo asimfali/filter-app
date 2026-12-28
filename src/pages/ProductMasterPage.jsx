@@ -31,7 +31,7 @@ export default function ProductMasterPage({ onBack }) {
     };
 
     return (
-        <div className="max-w-3xl mx-auto space-y-4">
+        <div className={`w-full mx-auto space-y-4 ${master.step === 5 ? 'max-w-6xl' : 'max-w-3xl'}`}>
             {modals}
 
             <div>
@@ -129,6 +129,9 @@ export default function ProductMasterPage({ onBack }) {
 
 function Step1({ master }) {
     const [productTypes, setProductTypes] = useState([]);
+    const configs = master.masterConfigs || [];
+    const keyAxes = master.keyAxes || [];
+    const keyAxis = keyAxes.find(ax => (ax.values || []).length > 0) || null;
 
     useEffect(() => {
         catalogApi.productTypes().then(({ data }) => {
@@ -159,6 +162,58 @@ function Step1({ master }) {
                 </select>
             </div>
 
+            {master.productType && !master.configLoading && (keyAxis || configs.length > 1) && (
+                <>
+                    {keyAxis && (
+                        <div>
+                            <label className="text-xs text-gray-500 mb-1 block">
+                                {keyAxis.axis_name || 'Серия'} *
+                            </label>
+                            <select
+                                value={master.masterConfig?.key_value_id || ''}
+                                onChange={e => {
+                                    const value = keyAxis.values.find(
+                                        v => String(v.id) === e.target.value,
+                                    );
+                                    if (value?.config_id) master.selectMasterConfig(value.config_id);
+                                }}
+                                className={inputCls}
+                            >
+                                <option value="">Выберите {keyAxis.axis_name?.toLowerCase() || 'серию'}...</option>
+                                {keyAxis.values.map(value => (
+                                    <option
+                                        key={value.id}
+                                        value={value.id}
+                                        disabled={!value.config_id}
+                                    >
+                                        {value.value}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+                    {configs.length > 1 && (
+                        <div>
+                            <label className="text-xs text-gray-500 mb-1 block">
+                                Конфиг мастера *
+                            </label>
+                            <select
+                                value={master.masterConfig?.id || ''}
+                                onChange={e => {
+                                    if (e.target.value) master.selectMasterConfig(Number(e.target.value));
+                                }}
+                                className={inputCls}
+                            >
+                                <option value="">Выберите конфиг...</option>
+                                {configs.map(cfg => (
+                                    <option key={cfg.id} value={cfg.id}>{cfg.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+                </>
+            )}
+
             {/* Индикатор загрузки конфига */}
             {master.productType && master.configLoading && (
                 <p className="text-xs text-gray-400 animate-pulse">
@@ -168,14 +223,14 @@ function Step1({ master }) {
             {master.productType && !master.configLoading && master.masterConfig && (
                 <div className="text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50
                                 dark:bg-emerald-900/20 px-3 py-2 rounded">
-                    ✓ Конфиг загружен: {master.masterConfig.prefix}
+                    ✓ Конфиг загружен: {master.masterConfig.name || master.masterConfig.prefix}
                     {' · '}
                     Фиксированные оси: {master.masterConfig.fixed_axes.join(', ')}
                     {' · '}
                     Варьируемые: {master.masterConfig.varies_axes.join(', ')}
                 </div>
             )}
-            {master.productType && !master.configLoading && !master.masterConfig && (
+            {master.productType && !master.configLoading && !master.masterConfig && configs.length === 0 && (
                 <div className="text-xs text-red-500 bg-red-50 dark:bg-red-900/20 px-3 py-2 rounded">
                     Конфиг мастера не настроен для этого типа продукции
                 </div>
@@ -456,11 +511,16 @@ function Step5({ master }) {
                     {master.items.filter(i => i.power !== '').length} изделий
                 </span>
             </div>
+            <p className="text-xs text-gray-400">
+                Введите мощность и выберите её из выпадающего списка (или «+ Добавить …»).
+                Пока значение не выбрано, строка не считается заполненной.
+            </p>
             <SeriesItemsTable
                 items={master.items}
                 masterConfig={master.masterConfig}
                 onAddPower={master.addPowerRow}
                 onUpdate={master.updateItem}
+                onUpdateSpec={master.updateItemSpec}
                 onRemove={master.removeItem}
             />
         </div>

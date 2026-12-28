@@ -57,10 +57,11 @@ const stepBadge = (label) => screen.getByText(label, { selector: '.hidden.sm\\:i
 
 describe('ProductMasterPage — шапка визарда', () => {
   it('первый шаг активен, остальные — обычные (не пройдены)', async () => {
-    render(<ProductMasterPage onBack={vi.fn()} />);
+    const { container } = render(<ProductMasterPage onBack={vi.fn()} />);
     await screen.findByText('Калорифер');
     expect(stepBadge('Тип продукции')).toHaveClass('bg-blue-600');
     expect(stepBadge('Параметры серии')).not.toHaveClass('bg-blue-600');
+    expect(container.firstChild).toHaveClass('w-full', 'max-w-3xl');
   });
 
   it('"Отмена" на первом шаге вызывает onBack', async () => {
@@ -259,6 +260,14 @@ const gotoStep5 = async () => {
 };
 
 describe('ProductMasterPage — Step5 (таблица изделий)', () => {
+  it('расширяет контейнер мастера на шаге 5, но не на остальных шагах', async () => {
+    await gotoStep5();
+    const root = screen.getByRole('heading', { name: 'Мастер создания серии' })
+      .closest('div.w-full.mx-auto');
+    expect(root).toHaveClass('max-w-6xl');
+    expect(root).not.toHaveClass('max-w-3xl');
+  });
+
   it('счётчик "N изделий" учитывает только заполненную мощность', async () => {
     const user = await gotoStep5();
     expect(await screen.findByText('Изделия серии')).toBeInTheDocument();
