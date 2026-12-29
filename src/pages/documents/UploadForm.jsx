@@ -70,6 +70,8 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
   function isFileAllowed(f) {
     const ALLOWED_TYPES = [
       'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel.sheet.macroenabled.12',
       'image/jpeg', 'image/png', 'image/webp',
       'video/webm', 'video/mp4',
       'model/stl', 'application/octet-stream',
@@ -79,6 +81,7 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
     ];
 
     const name = f?.name?.toLowerCase() || '';
+    const mime = f?.type?.toLowerCase() || '';
     const isStl = name.endsWith('.stl');
     const isObj = name.endsWith('.obj');
     const isMtl = name.endsWith('.mtl');
@@ -86,14 +89,16 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
     const isGlb = name.endsWith('.glb');
     const isStep = name.endsWith('.step') || name.endsWith('.stp');
     const isRvt = name.endsWith('.rvt') || name.endsWith('.rfa');
+    const isDocx = name.endsWith('.docx');
+    const isXlsm = name.endsWith('.xlsm');
 
-    return ALLOWED_TYPES.includes(f?.type) || isStl || isObj || isMtl
-        || isGltf || isGlb || isStep || isRvt;
+    return ALLOWED_TYPES.includes(mime) || isStl || isObj || isMtl
+        || isGltf || isGlb || isStep || isRvt || isDocx || isXlsm;
   }
 
   const handleFile = (f) => {
     if (!isFileAllowed(f)) {
-      setResult({ success: false, message: 'Допустимы PDF, изображения, STL, OBJ, GLTF, GLB, STEP и RVT/RFA' });
+      setResult({ success: false, message: 'Допустимы PDF, DOCX, XLSM, изображения, STL, OBJ, GLTF, GLB, STEP и RVT/RFA' });
       return;
     }
     setFile(f);
@@ -387,7 +392,7 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
 
       <div>
         <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-          PDF файл
+          Файл документа
         </label>
         <div
           onDrop={handleDrop}
@@ -400,7 +405,7 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
               : 'border-gray-300 dark:border-gray-600 hover:border-blue-400'
             }`}>
           <input id="fileInput" type="file"
-            accept=".pdf,.jpg,.jpeg,.png,.webp,.webm,.mp4,.stl,.obj,.mtl,.gltf,.glb,.step,.stp,.rvt,.rfa"
+            accept=".pdf,.docx,.xlsm,.jpg,.jpeg,.png,.webp,.webm,.mp4,.stl,.obj,.mtl,.gltf,.glb,.step,.stp,.rvt,.rfa"
             multiple
             className="hidden"
             onChange={e => {
@@ -447,7 +452,7 @@ export default function UploadForm({ docTypes, categories = [], onUploaded }) {
             <>
               <PdfIcon className="w-8 h-8 text-gray-400 mx-auto mb-2" />
               <p className="text-sm text-gray-500 dark:text-gray-400">Перетащите файл сюда</p>
-              <p className="text-xs text-gray-400 mt-1">PDF, изображение, видео (webm, mp4), 3D модель (stl, glb, obj), STEP (конвертируется в GLB) или BIM модель (rvt, rfa)</p>
+              <p className="text-xs text-gray-400 mt-1">PDF, DOCX, XLSM, изображение, видео (webm, mp4), 3D модель (stl, glb, obj), STEP (конвертируется в GLB) или BIM модель (rvt, rfa)</p>
             </>
           )}
         </div>

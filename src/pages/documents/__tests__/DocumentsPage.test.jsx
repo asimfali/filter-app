@@ -753,7 +753,19 @@ describe('DocumentsPage — UploadForm: поиск/создание докуме
         const dropzone = screen.getByText('Перетащите файл сюда').closest('div');
         const badFile = new File(['x'], 'a.exe', { type: 'application/x-msdownload' });
         fireEvent.drop(dropzone, { dataTransfer: { files: [badFile] } });
-        expect(await screen.findByText(/Допустимы PDF, изображения, STL, OBJ, GLTF, GLB, STEP и RVT\/RFA/)).toBeInTheDocument();
+        expect(await screen.findByText(/Допустимы PDF, DOCX, XLSM, изображения, STL, OBJ, GLTF, GLB, STEP и RVT\/RFA/)).toBeInTheDocument();
+    });
+
+    it('принимает .docx и .xlsm (в т.ч. с пустым/octet-stream MIME)', async () => {
+        const user = userEvent.setup();
+        await openUpload(user);
+        const dropzone = screen.getByText('Перетащите файл сюда').closest('div');
+        const docx = new File(['x'], 'Инструкция.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        const xlsm = new File(['x'], 'Смета.xlsm', { type: 'application/octet-stream' });
+        fireEvent.drop(dropzone, { dataTransfer: { files: [docx, xlsm] } });
+        expect(await screen.findByText('2 файлов выбрано')).toBeInTheDocument();
+        expect(screen.getByText('Инструкция.docx')).toBeInTheDocument();
+        expect(screen.getByText('Смета.xlsm')).toBeInTheDocument();
     });
 
     it('одиночная загрузка: успех показывает сообщение, затем закрывает панель с задержкой', async () => {

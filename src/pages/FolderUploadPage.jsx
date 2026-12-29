@@ -172,7 +172,7 @@ export default function FolderUploadPage({ onBack }) {
         ? ['.pdf', '.step', '.stp', '.stl', '.obj', '.gltf', '.glb']
         : docTypeCode === 'bim'
             ? ['.rfa', '.rvt']
-            : ['.pdf'];
+            : ['.pdf', '.docx', '.xlsm'];
 
     // ← activeSettings ЗДЕСЬ — до useEffect которые его используют
     const activeSettings = useMemo(() => {
