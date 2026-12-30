@@ -382,6 +382,96 @@ describe('useSeriesMaster — generateItems (эффект на шаге 5)', () 
   });
 });
 
+describe('useSeriesMaster — spec_value и value_map в имени', () => {
+  const config = {
+    ...configBase,
+    prefix: '',
+    fixed_axes: ['TYPE', 'finish', 'DD', 'rotation', 'angle'],
+    varies_axes: [],
+    heating_axis_code: '',
+    has_power: true,
+    has_network: false,
+    power_not_required_for: [],
+    axes: {
+      TYPE: { name: 'Серия', values: [{ id: 1, value: 'ВЦ 4-70' }] },
+      finish: { name: 'Исполнение', values: [{ id: 3, value: 'Коррозионностойкое' }] },
+      DD: { name: 'DD', values: [{ id: 4, value: '0,9' }] },
+      rotation: { name: 'Вращение', values: [{ id: 5, value: 'Левое' }] },
+      angle: { name: 'Угол', values: [{ id: 6, value: '90' }] },
+    },
+    name_positions: [
+      { type: 'axis_value', axis_code: 'TYPE', separator: ' ', part: 0 },
+      { type: 'axis_value', axis_code: 'TYPE', separator: ' ', part: 1 },
+      { type: 'literal', value: '-' },
+      { type: 'literal', value: '6,3' },
+      { type: 'literal', value: ' ' },
+      { type: 'power' },
+      { type: 'literal', value: '/' },
+      { type: 'spec_value', spec_id: 48 },
+      {
+        type: 'axis_value', axis_code: 'finish',
+        value_map: { 'Общепромышленное': '', 'Коррозионностойкое': ' корр' },
+      },
+      { type: 'axis_value', axis_code: 'DD', value_map: { '1': '', '0,9': ' К=0,9' } },
+      {
+        type: 'axis_value', axis_code: 'rotation',
+        value_map: { 'Правое': '', 'Левое': ' ЛЕВ' },
+      },
+      { type: 'axis_value', axis_code: 'angle', value_map: { '0': '', '90': ' 90 гр' } },
+    ],
+  };
+
+  const gotoStep5 = async (result) => {
+    await loadConfig(result, config);
+    act(() => {
+      result.current.setFixedValue('TYPE', { id: 1, value: 'ВЦ 4-70' });
+      result.current.setFixedValue('finish', { id: 3, value: 'Коррозионностойкое' });
+      result.current.setFixedValue('DD', { id: 4, value: '0,9' });
+      result.current.setFixedValue('rotation', { id: 5, value: 'Левое' });
+      result.current.setFixedValue('angle', { id: 6, value: '90' });
+    });
+    act(() => {
+      result.current.next();
+      result.current.next();
+      result.current.next();
+      result.current.next();
+    });
+  };
+
+  it('подставляет value_map и spec_value, затем сохраняет характеристику при смене мощности', async () => {
+    const { result } = renderHook(() => useSeriesMaster());
+    await gotoStep5(result);
+
+    const item = result.current.items[0];
+    expect(item.baseName).toBe('ВЦ4-70-6,3 {мощность}/{spec:48} корр К=0,9 ЛЕВ 90 гр');
+    expect(item.name).toBe(item.baseName);
+
+    act(() => { result.current.updateItem(item.localId, 'power', '11'); });
+    expect(result.current.items[0].name).toBe(
+      'ВЦ4-70-6,3 11/{spec:48} корр К=0,9 ЛЕВ 90 гр',
+    );
+
+    act(() => { result.current.updateItemSpec(item.localId, 48, '1500'); });
+    expect(result.current.items[0].name).toBe(
+      'ВЦ4-70-6,3 11/1500 корр К=0,9 ЛЕВ 90 гр',
+    );
+
+    act(() => { result.current.updateItem(item.localId, 'power', '12'); });
+    expect(result.current.items[0].name).toBe(
+      'ВЦ4-70-6,3 12/1500 корр К=0,9 ЛЕВ 90 гр',
+    );
+
+    const payload = result.current.buildPayload();
+    expect(payload.code_positions['8']).toEqual({ type: 'spec_value', spec_id: 48 });
+    expect(payload.code_positions['9']).toEqual({
+      type: 'axis_value',
+      axis_code: 'finish',
+      value_map: { 'Общепромышленное': '', 'Коррозионностойкое': ' корр' },
+    });
+    expect(payload.items[0].spec_values).toEqual({ '48': '1500' });
+  });
+});
+
 describe('useSeriesMaster — addPowerRow/updateItem/removeItem', () => {
   const config = {
     ...configBase,
