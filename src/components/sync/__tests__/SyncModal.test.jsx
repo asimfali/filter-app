@@ -623,6 +623,60 @@ describe('SyncModal — дилеры', () => {
   });
 });
 
+describe('SyncModal — графики', () => {
+  const user1 = userWith('external.push_to_site');
+  const taskReady = (result) => respOk({ success: true, data: { ready: true, result } });
+
+  const runFanCharts = async (result) => {
+    vi.useFakeTimers();
+    externalApi.pushFanCharts.mockResolvedValue(respOk({ success: true, data: { task_id: 'fan-1' } }));
+    externalApi.taskStatus.mockResolvedValue(taskReady(result));
+    render(<SyncModal user={user1} mode="fan_charts" onClose={vi.fn()} />);
+    await flush();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  };
+
+  it('старый формат итога: показывает total', async () => {
+    await runFanCharts({ success: true, total: 7 });
+
+    const msg = screen.getByText('✓ Отправлено графиков: 7');
+    expect(msg).toHaveClass('text-emerald-500');
+    expect(msg).not.toHaveTextContent('undefined');
+  });
+
+  it('новый успешный итог: показывает pushed/total и батчи', async () => {
+    await runFanCharts({
+      success: true, total: 10, pushed: 8, batches: 2, errors: [],
+    });
+
+    const msg = screen.getByText('✓ Отправлено графиков: 8 из 10, батчей: 2');
+    expect(msg).toHaveClass('text-emerald-500');
+  });
+
+  it('частичная ошибка при SUCCESS: красная строка с pushed/total и error', async () => {
+    await runFanCharts({
+      success: false, total: 10, pushed: 8, batches: 2,
+      errors: [{ batch: 2, error: 'timeout' }], error: 'Сайт недоступен',
+    });
+
+    const msg = screen.getByText('✗ Отправлено графиков: 8 из 10: Сайт недоступен');
+    expect(msg).toHaveClass('text-red-500');
+    expect(msg).not.toHaveTextContent('undefined');
+  });
+
+  it('ошибка без error показывает безопасный общий fallback', async () => {
+    await runFanCharts({ success: false, total: 10, pushed: 4, batches: 1 });
+
+    expect(screen.getByText('✗ Отправлено графиков: 4 из 10: Ошибка')).toHaveClass('text-red-500');
+  });
+});
+
 describe('SyncModal — extract mode (PDF)', () => {
   const user1 = userWith('pdf.spec.write');
 
