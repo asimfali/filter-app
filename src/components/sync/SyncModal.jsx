@@ -197,7 +197,7 @@ const MODE_CONFIG = {
             : `✗ ${result.error}`,
     },
     dxf_import: {
-        title: 'Импорт DXF (аэродинамика)',
+        title: 'Импорт графиков (DXF, XLSX)',
         btnColor: 'bg-violet-600 hover:bg-violet-700',
         permission: PERM.PORTAL_CHART_WRITE,
         // Статический список — один пункт "Загрузить файлы"
@@ -281,6 +281,9 @@ function ExtractApplySummary({ r }) {
 
 // ─── Компонент ────────────────────────────────────────────────────────────
 
+const hasXlsx = (fileList) => Array.from(fileList || []).some(f => /\.xlsx$/i.test(f?.name || ''));
+const dxfDefaultProduct = (fileList) => (fileList?.[0]?.name || '').replace(/\.(dxf|xlsx)$/i, '');
+
 export default function SyncModal({ user, onClose, mode }) {
     const config = MODE_CONFIG[mode];
 
@@ -349,7 +352,9 @@ export default function SyncModal({ user, onClose, mode }) {
                         : (mode === 'dxf_import')
                             ? (isFailed
                                 ? `✗ Ошибка импорта`
-                                : `✓ Файлов: ${data.data.files_done}, ошибок: ${data.data.files_failed}`)
+                                : (data.data.result?.charts_total != null
+                                    ? `✓ Файлов: ${data.data.files_done}, графиков: ${data.data.result.charts_total}, ошибок: ${data.data.files_failed}`
+                                    : `✓ Файлов: ${data.data.files_done}, ошибок: ${data.data.files_failed}`))
                             : config.formatResult(data.data.result);
 
                     setResults(prev => ({
@@ -379,8 +384,17 @@ export default function SyncModal({ user, onClose, mode }) {
             return;
         }
 
+        // XLSX — один файл даёт много графиков, проверка по одному product не работает;
+        // перезапись делает бэкенд (merge=false), exists-диалог не нужен.
+        if (hasXlsx(fileList)) {
+            setDxfExistsWarning(false);
+            setPendingDxfItem(null);
+            runDxfImport(itemId, false);
+            return;
+        }
+
         // Проверяем существование по имени первого файла
-        const product = dxfProduct.trim() || fileList[0].name.replace('.dxf', '');
+        const product = dxfProduct.trim() || dxfDefaultProduct(fileList);
         const { ok, data } = await selectionApi.dxfCheckExists(product);
         const exists = ok && data?.results?.length > 0 || (Array.isArray(data) && data.length > 0);
 
@@ -398,7 +412,7 @@ export default function SyncModal({ user, onClose, mode }) {
     const runDxfImport = async (itemId, merge) => {
         const fileList = files[itemId];
         const configFile = dxfConfig[itemId]
-        const product = dxfProduct.trim() || fileList[0].name.replace('.dxf', '');
+        const product = dxfProduct.trim() || dxfDefaultProduct(fileList);
         setResults(prev => ({
             ...prev,
             [itemId]: { loading: true, ok: null, message: 'Запуск...' },
@@ -409,7 +423,7 @@ export default function SyncModal({ user, onClose, mode }) {
             product,
             20.0,
             true,
-            merge,
+            hasXlsx(fileList) ? false : merge,
             configFile,
         );
 
@@ -472,10 +486,10 @@ export default function SyncModal({ user, onClose, mode }) {
             const { selectionApi } = await import('../../api/selection');
             ({ ok, data } = await selectionApi.dxfImportUpload(
                 Array.from(fileList),
-                dxfProduct.trim() || fileList[0].name.replace('.dxf', ''),
+                dxfProduct.trim() || dxfDefaultProduct(fileList),
                 20.0,
                 true,
-                dxfMerge,
+                hasXlsx(fileList) ? false : dxfMerge,
                 dxfConfig[itemId],
             ));
 
@@ -642,7 +656,7 @@ export default function SyncModal({ user, onClose, mode }) {
                                         {state?.loading
                                             ? <IconClock className="w-4 h-4" />
                                             : mode === 'extract' ? 'Выбрать PDF'
-                                                : mode === 'dxf_import' ? 'Выбрать DXF'
+                                                : mode === 'dxf_import' ? 'Выбрать DXF/XLSX'
                                                     : 'Запустить'
                                         }
                                     </button>
@@ -703,7 +717,7 @@ export default function SyncModal({ user, onClose, mode }) {
                                     <>
                                         <input
                                             id={`dxf-file-${item.id}`}
-                                            type="file" accept=".dxf,.json" multiple className="hidden"
+                                            type="file" accept=".dxf,.xlsx,.json" multiple className="hidden"
                                             onChange={e => {
                                                 if (e.target.files?.length)
                                                     setFiles(prev => ({ ...prev, [item.id]: e.target.files }));
@@ -711,16 +725,22 @@ export default function SyncModal({ user, onClose, mode }) {
                                                 setDxfExistsWarning(false);
                                             }}
                                         />
-                                        <input
-                                            value={dxfProduct}
-                                            onChange={e => setDxfProduct(e.target.value)}
-                                            placeholder="External ID (если пусто — из имени файла)"
-                                            className="w-full text-xs px-3 py-1.5 rounded-lg border
+                                        {hasXlsx(files[item.id]) ? (
+                                            <p className="text-xs text-gray-400 dark:text-gray-500">
+                                                External ID — из заголовков листов
+                                            </p>
+                                        ) : (
+                                            <input
+                                                value={dxfProduct}
+                                                onChange={e => setDxfProduct(e.target.value)}
+                                                placeholder="External ID (если пусто — из имени файла)"
+                                                className="w-full text-xs px-3 py-1.5 rounded-lg border
                        border-gray-200 dark:border-gray-700
                        bg-white dark:bg-neutral-800
                        text-gray-900 dark:text-white
                        focus:outline-none focus:border-blue-500"
-                                        />
+                                            />
+                                        )}
 
                                         {/* config.json — опционально */}
                                         <div className="flex items-center gap-2">

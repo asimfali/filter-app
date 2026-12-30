@@ -68,6 +68,21 @@ export function referenceRuleText(axis, axes) {
     return `${parent?.name ?? parentParam} = ${allowedValues.join(', ')}`;
 }
 
+// Режим override_filter_rules у AxisOrder: null — наследовать правило оси,
+// {} — показывать всегда без условия, непустой объект — своё правило для типа.
+export const AXIS_ORDER_RULE_LABEL = {
+    inherit: 'наследуется',
+    always: 'без условия',
+    custom: 'своё правило',
+};
+
+export function axisOrderRuleMode(order) {
+    const override = order?.override_filter_rules;
+    if (override === null || override === undefined) return 'inherit';
+    if (typeof override === 'object' && Object.keys(override).length === 0) return 'always';
+    return 'custom';
+}
+
 function AxisOrderPanel({ axis, onChainChanged }) {
     const [orders, setOrders] = useState([]);
     const [productTypes, setProductTypes] = useState([]);
@@ -78,6 +93,8 @@ function AxisOrderPanel({ axis, onChainChanged }) {
     const [globalType, setGlobalType] = useState(null);   // глобальный тип оси: list отдаёт effective для типа
     const [error, setError] = useState('');
     const [hint, setHint] = useState(null);   // { last, typeAxes } для выбранного типа
+    const [ruleEditingId, setRuleEditingId] = useState(null);   // id AxisOrder в режиме «своё правило»
+    const [ruleDraft, setRuleDraft] = useState(null);   // { orderId, value: {parentParam, parentAxisId, allowedValues} }
     const [chainOp, setChainOp] = useState(null);   // { op, typeId, typeName, rollback? } — диалог операции с цепочкой
     const hintReq = useRef(0);
     const chainApplied = useRef(false);
@@ -235,6 +252,55 @@ function AxisOrderPanel({ axis, onChainChanged }) {
         }
     };
 
+    // Переключение режима override_filter_rules у reference-привязки.
+    // custom — раскрываем редактор (PATCH только по «Сохранить правило»).
+    const handleRuleMode = async (o, mode) => {
+        setError('');
+        if (mode === 'custom') {
+            const current = o.override_filter_rules;
+            const seed = current && typeof current === 'object' && Object.keys(current).length > 0
+                ? { ...current }
+                : { parentParam: '', parentAxisId: null, allowedValues: [] };
+            setRuleEditingId(o.id);
+            setRuleDraft({ orderId: o.id, value: seed });
+            return;
+        }
+        const value = mode === 'always' ? {} : null;
+        const res = await apiFetch(`${API}/axis-orders/${o.id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ override_filter_rules: value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setError(parseApiError(data, res.status)); return; }
+        setRuleEditingId(null);
+        setRuleDraft(null);
+        await load();
+    };
+
+    const canSaveRule = (rule) => Boolean(
+        rule && (rule.parentAxisId || rule.parentParam) && rule.allowedValues?.length,
+    );
+
+    const saveCustomRule = async (o) => {
+        const rule = ruleDraft?.orderId === o.id ? ruleDraft.value : null;
+        if (!canSaveRule(rule)) return;
+        setError('');
+        const payload = {
+            parentParam: rule.parentParam,
+            parentAxisId: rule.parentAxisId ?? null,
+            allowedValues: rule.allowedValues,
+        };
+        const res = await apiFetch(`${API}/axis-orders/${o.id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ override_filter_rules: payload }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setError(parseApiError(data, res.status)); return; }
+        setRuleEditingId(null);
+        setRuleDraft(null);
+        await load();
+    };
+
     const handleChainClose = async () => {
         const rollback = chainOp?.rollback;
         const applied = chainApplied.current;
@@ -273,35 +339,81 @@ function AxisOrderPanel({ axis, onChainChanged }) {
                     {orders.map(o => {
                         const eff = o.effective_axis_type || o.axis_type || axis.axis_type || 'reference';
                         const inChain = eff !== 'reference';
+                        const ruleMode = axisOrderRuleMode(o);
+                        const editingRule = ruleEditingId === o.id;
                         return (
                         <div key={o.id}
-                            className="flex items-center justify-between bg-neutral-50 dark:bg-neutral-950
-                                       border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2">
-                            <span className="text-sm text-gray-700 dark:text-gray-300">
-                                {o.product_type_name}
-                                {!inChain && <span className="ml-2 text-xs text-gray-400">order: {o.order}</span>}
-                                {inChain && !isGlobalClassifier && <span className="ml-2 text-xs text-gray-400">· в цепочке</span>}
-                            </span>
-                            <div className="flex items-center gap-2">
-                                {!isGlobalClassifier && (
-                                    <select
-                                        aria-label={`Тип оси для ${o.product_type_name}`}
-                                        value={o.override_axis_type || ''}
-                                        onChange={e => handleOverride(o, e.target.value)}
-                                        className="text-xs border border-gray-300 dark:border-gray-600 rounded px-1 py-0.5
-                                                   bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300"
+                            className="bg-neutral-50 dark:bg-neutral-950
+                                       border border-gray-200 dark:border-gray-700 rounded-lg">
+                            <div className="flex items-center justify-between px-3 py-2">
+                                <span className="text-sm text-gray-700 dark:text-gray-300">
+                                    {o.product_type_name}
+                                    {!inChain && <span className="ml-2 text-xs text-gray-400">order: {o.order}</span>}
+                                    {inChain && !isGlobalClassifier && <span className="ml-2 text-xs text-gray-400">· в цепочке</span>}
+                                    {!inChain && <span className="ml-2 text-xs text-gray-400">· {AXIS_ORDER_RULE_LABEL[ruleMode]}</span>}
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    {!inChain && (
+                                        <select
+                                            aria-label={`Правило фильтрации для ${o.product_type_name}`}
+                                            value={editingRule ? 'custom' : ruleMode}
+                                            onChange={e => handleRuleMode(o, e.target.value)}
+                                            className="text-xs border border-gray-300 dark:border-gray-600 rounded px-1 py-0.5
+                                                       bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300"
+                                        >
+                                            <option value="inherit">Как у оси</option>
+                                            <option value="always">Показывать всегда</option>
+                                            <option value="custom">Своё правило</option>
+                                        </select>
+                                    )}
+                                    {!isGlobalClassifier && (
+                                        <select
+                                            aria-label={`Тип оси для ${o.product_type_name}`}
+                                            value={o.override_axis_type || ''}
+                                            onChange={e => handleOverride(o, e.target.value)}
+                                            className="text-xs border border-gray-300 dark:border-gray-600 rounded px-1 py-0.5
+                                                       bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300"
+                                        >
+                                            <option value="">Справочная</option>
+                                            <option value="classifier">Классификационная</option>
+                                        </select>
+                                    )}
+                                    <button
+                                        onClick={() => handleDelete(o)}
+                                        className="text-xs text-red-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50"
                                     >
-                                        <option value="">Справочная</option>
-                                        <option value="classifier">Классификационная</option>
-                                    </select>
-                                )}
-                                <button
-                                    onClick={() => handleDelete(o)}
-                                    className="text-xs text-red-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50"
-                                >
-                                    ✕
-                                </button>
+                                        ✕
+                                    </button>
+                                </div>
                             </div>
+                            {editingRule && (
+                                <div className="border-t border-gray-200 dark:border-gray-700 px-3 py-2">
+                                    <FilterRulesEditor
+                                        key={o.id}
+                                        value={ruleDraft?.orderId === o.id ? ruleDraft.value : null}
+                                        onChange={value => setRuleDraft({ orderId: o.id, value })}
+                                        productTypeId={o.product_type}
+                                    />
+                                    <div className="mt-2 flex items-center justify-end gap-2">
+                                        <button
+                                            onClick={() => { setRuleEditingId(null); setRuleDraft(null); }}
+                                            className="text-xs px-3 py-1.5 rounded-lg border border-gray-300
+                                                       dark:border-gray-600 text-gray-600 dark:text-gray-400
+                                                       hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                                        >
+                                            Отмена
+                                        </button>
+                                        <button
+                                            onClick={() => saveCustomRule(o)}
+                                            disabled={!canSaveRule(ruleDraft?.orderId === o.id ? ruleDraft.value : null)}
+                                            className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700
+                                                       text-white disabled:opacity-40 transition-colors"
+                                        >
+                                            Сохранить правило
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                         );
                     })}
@@ -394,21 +506,24 @@ function FilterRulesEditor({ value, onChange, productTypeId }) {
         "bg-white dark:bg-neutral-800 text-gray-900 dark:text-white " +
         "focus:outline-none focus:ring-2 focus:ring-blue-500";
 
-    // Загружаем все classifier-оси
+    // Загружаем classifier-оси: для правила AxisOrder — оси этого типа + общие,
+    // для глобального правила оси — все classifier-оси.
     useEffect(() => {
-        apiFetch(`${API}/parameter-axes/`)
+        const url = productTypeId
+            ? `${API}/parameter-axes/?product_type=${productTypeId}&include_shared=1`
+            : `${API}/parameter-axes/`;
+        apiFetch(url)
             .then(r => r.json())
             .then(data => {
                 const all = Array.isArray(data) ? data : (data.results || []);
                 const filtered = all.filter(a => a.axis_type === 'classifier');
                 setAxes(filtered);
-                // Восстанавливаем выбранную ось из value.parentParam
-                if (value?.parentParam) {
-                    const found = filtered.find(a => a.code === value.parentParam);
-                    if (found) setSelectedAxisId(String(found.id));
-                }
+                // Восстанавливаем выбранную ось из value.parentAxisId / value.parentParam
+                const found = filtered.find(a => value?.parentAxisId != null && a.id === value.parentAxisId)
+                    || filtered.find(a => value?.parentParam && a.code === value.parentParam);
+                if (found) setSelectedAxisId(String(found.id));
             });
-    }, []);
+    }, [productTypeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Загружаем значения при смене оси
     useEffect(() => {

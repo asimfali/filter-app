@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import ParameterEditorPage, { nextAxisOrder, groupAxes, referenceRuleText } from '../ParameterEditorPage';
+import ParameterEditorPage, { nextAxisOrder, groupAxes, referenceRuleText, axisOrderRuleMode } from '../ParameterEditorPage';
 import { apiFetch } from '../../api/auth';
 
 vi.mock('../../api/auth', () => ({ apiFetch: vi.fn() }));
@@ -684,6 +684,7 @@ describe('ParameterEditorPage — AxisOrderPanel: тип привязки (overr
     expect(within(getPanel()).queryByText('order: 5')).not.toBeInTheDocument();
     expect(within(getPanel()).getByText('· в цепочке')).toBeInTheDocument();
     expect(within(getPanel()).getByRole('combobox', { name: 'Тип оси для Калорифер' })).toHaveValue('classifier');
+    expect(within(getPanel()).queryByRole('combobox', { name: /Правило фильтрации/ })).not.toBeInTheDocument();
 
     await user.click(within(getPanel()).getByText('✕'));
     expect(await screen.findByText('Убрать ось из цепочки')).toBeInTheDocument();
@@ -729,6 +730,94 @@ describe('ParameterEditorPage — AxisOrderPanel: тип привязки (overr
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
       expect.stringContaining('/axis-orders/999/'), expect.objectContaining({ method: 'DELETE' })
     ));
+  });
+});
+
+describe('ParameterEditorPage — AxisOrderPanel: override_filter_rules', () => {
+  const heating = { id: 4, name: 'Вид нагрева', code: 'heating', order: 0, axis_type: 'classifier' };
+  const makeOrder = (over = {}) => ({
+    id: 320, product_type: 1, product_type_name: 'Калорифер', order: 5,
+    axis_type: 'reference', override_axis_type: '', effective_axis_type: 'reference',
+    filter_rules: { parentParam: 'heating', parentAxisId: 4, allowedValues: ['W'] },
+    override_filter_rules: null,
+    effective_filter_rules: { parentParam: 'heating', parentAxisId: 4, allowedValues: ['W'] },
+    ...over,
+  });
+
+  it('axisOrderRuleMode: null/undefined — наследуется, {} — без условия, объект — своё правило', () => {
+    expect(axisOrderRuleMode({ override_filter_rules: null })).toBe('inherit');
+    expect(axisOrderRuleMode({})).toBe('inherit');
+    expect(axisOrderRuleMode({ override_filter_rules: {} })).toBe('always');
+    expect(axisOrderRuleMode({ override_filter_rules: { parentParam: 'heating', allowedValues: ['W'] } })).toBe('custom');
+  });
+
+  it('reference-строка: сводка правила и сохранение inherit/always/custom через PATCH override_filter_rules', async () => {
+    const base = routeFetch({
+      values: [{ id: 1, value: 'Клапаны ТМ' }, { id: 2, value: 'Вентиляторы' }],
+      axes: [axis2, axis1, heating],
+      axisDetail: { id: 11, axis_type: 'reference' },
+    });
+    let orders = [makeOrder()];
+    apiFetch.mockImplementation((url, opts = {}) => {
+      if (url.includes('/axis-orders/320/') && opts.method === 'PATCH') {
+        const body = JSON.parse(opts.body);
+        orders = [{
+          ...orders[0],
+          override_filter_rules: body.override_filter_rules,
+          effective_filter_rules: body.override_filter_rules ?? orders[0].filter_rules,
+        }];
+        return Promise.resolve(resp({ id: 320 }));
+      }
+      if (url.includes('/axis-orders/')) return Promise.resolve(resp(orders));
+      return base(url, opts);
+    });
+    const user = userEvent.setup();
+    render(<ParameterEditorPage />);
+    await selectProductType(user);
+    await user.click(await screen.findByText('Мощность'));
+    await screen.findByText('Привязка к типам продукции (AxisOrder)');
+    const panel = () => within(screen.getByText('Привязка к типам продукции (AxisOrder)').parentElement);
+
+    expect(panel().getByText('· наследуется')).toBeInTheDocument();
+    const ruleSelect = () => panel().getByRole('combobox', { name: 'Правило фильтрации для Калорифер' });
+    expect(ruleSelect()).toHaveValue('inherit');
+
+    await user.selectOptions(ruleSelect(), 'always');
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      '/api/v1/catalog/axis-orders/320/',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ override_filter_rules: {} }) }),
+    ));
+    expect(await panel().findByText('· без условия')).toBeInTheDocument();
+    expect(ruleSelect()).toHaveValue('always');
+
+    await user.selectOptions(ruleSelect(), 'custom');
+    expect(await panel().findByText('Правила фильтрации')).toBeInTheDocument();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      '/api/v1/catalog/parameter-axes/?product_type=1&include_shared=1',
+    ));
+    const parentSelect = panel().getByText(/Вид нагрева/).closest('select');
+    await user.selectOptions(parentSelect, '4');
+    await user.click(await panel().findByText('Клапаны ТМ'));
+    const save = panel().getByRole('button', { name: 'Сохранить правило' });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      '/api/v1/catalog/axis-orders/320/',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          override_filter_rules: { parentParam: 'heating', parentAxisId: 4, allowedValues: ['Клапаны ТМ'] },
+        }),
+      }),
+    ));
+    expect(await panel().findByText('· своё правило')).toBeInTheDocument();
+
+    await user.selectOptions(ruleSelect(), 'inherit');
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      '/api/v1/catalog/axis-orders/320/',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ override_filter_rules: null }) }),
+    ));
+    expect(await panel().findByText('· наследуется')).toBeInTheDocument();
   });
 });
 

@@ -420,3 +420,60 @@
   `src/pages/documents/DocumentCard.jsx`, `src/pages/documents/FileRow.jsx`;
   тесты — `DocumentsPage.test.jsx` (перетаскивание, откат по ошибке, права,
   один файл), `media.test.js` (URL/метод/тело запроса).
+
+## 2026-12-23 — ГС1: массовый разбор предложенных совпадений
+
+- Контекст: `drf_catalog_service` добавил `POST /api/v1/external/gs1/items/bulk-resolve/`
+  (`{"ids": [...], "action": "assign"|"ignore"}`, 1–200 id, право
+  `external.gs1_resolve`; ответ `{applied, errors}`) и поле
+  `proposed_product_name` в `GET /api/v1/external/gs1/items/` для `status='new'`
+  с единственным кандидатом.
+- Решение: на вкладке «Предложено» (`Gs1Page`) добавлены чекбоксы строк и
+  «выбрать все» через `useMultiSelect` (как на «Сопоставленные»), панель
+  `Gs1BulkResolvePanel` с кнопками «Назначить выбранные (N)» /
+  «Игнорировать выбранные (N)»; после ответа — `changed()` (перезагрузка таблицы
+  и счётчиков), сброс выбора и вывод итога + ошибок по строкам. В колонке
+  «Товар» для `proposed` показывается `proposed_product_name` с фолбэком на
+  `product_name`. `externalApi.bulkResolveGs1Items` шлёт запрос через
+  `gs1Request`. В `Gs1ItemModal` для `matched` без `product` показывается
+  «Вернуть в очередь» (`action: 'reopen'`).
+- Следствия: `src/api/external.js`, `src/pages/Gs1Page.jsx`,
+  `src/components/sync/Gs1BulkResolvePanel.jsx`,
+  `src/components/sync/Gs1ItemModal.jsx`; тесты — `Gs1Page.test.jsx`
+  (выбор/выбрать все, assign/ignore, итог/ошибки, права/вкладки),
+  `Gs1ItemModal.test.jsx` (reopen для matched без товара), `external.test.js`.
+
+## 2026-12-23 — ГС1: вкладка «С подсказками»
+
+- Контекст: бэкенд добавил в `GET /api/v1/external/gs1/items/summary/`
+  `unmatched_with_hints`; фильтр `?status=unmatched&has_candidates=true|false`
+  уже работает.
+- Решение: `Gs1Page` делит «Не найдены» на две вкладки по образцу
+  «Предложено»/«Новые»: «С подсказками» (`status=unmatched, has_candidates=true`,
+  счётчик `unmatched_with_hints`) и «Не найдены» (`has_candidates=false`,
+  счётчик `by_status.unmatched - unmatched_with_hints`, с фолбэком на старое
+  поле, если `unmatched_with_hints` ещё не пришло). Порядок вкладок:
+  Конфликты, Предложено, С подсказками, Не найдены, Новые, Игнорируемые,
+  Сопоставленные.
+- Следствия: `src/pages/Gs1Page.jsx` (`TABS`), `Gs1Page.test.jsx`
+  (счётчики, порядок вкладок, параметры фильтров).
+
+## 2026-12-23 — AxisOrder: override_filter_rules для общих справочных осей
+
+- Контекст: бэкенд добавил `AxisOrder.override_filter_rules` (`null` — наследовать
+  `filter_rules` оси, `{}` — показывать всегда, объект `{parentParam, parentAxisId,
+  allowedValues}` — своё правило для типа) и `effective_filter_rules`;
+  редактирование через `PATCH /api/v1/catalog/axis-orders/<id>/` разрешено при
+  `effective_axis_type === 'reference'`. `parameter-axes/?product_type=<id>&include_shared=1`
+  отдаёт оси типа + общие с эффективными правилами.
+- Решение: в `AxisOrderPanel` (`ParameterEditorPage.jsx`) для строк с
+  `effective_axis_type === 'reference'` добавлен селектор режима правила
+  («Как у оси» → `null`, «Показывать всегда» → `{}`, «Своё правило» → редактор
+  родительской оси и значений с кнопкой «Сохранить правило») и краткая сводка в
+  списке (`наследуется` / `без условия` / `своё правило`, helper
+  `axisOrderRuleMode`). `FilterRulesEditor` для правила AxisOrder грузит оси
+  типа + общие (`?product_type=<id>&include_shared=1`) и восстанавливает
+  выбранную ось по `parentAxisId`, затем по `parentParam`.
+- Следствия: `src/pages/ParameterEditorPage.jsx`,
+  `src/pages/__tests__/ParameterEditorPage.test.jsx` (unit helper + UI-сценарий
+  inherit/always/custom и PATCH тела).

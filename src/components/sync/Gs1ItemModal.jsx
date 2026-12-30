@@ -68,6 +68,7 @@ export default function Gs1ItemModal({ itemId, onClose, onChanged }) {
     const first = candidates[0] ?? {};
     const isProposal = item?.status === 'new' && candidates.length === 1;
     const canResolve = item && item.status !== 'matched' && item.status !== 'ignored';
+    const canReopen = item && (item.status === 'ignored' || (item.status === 'matched' && !item.product));
 
     return (
         <Modal title={item ? `GTIN ${item.gtin}` : 'Запись ГС1'} onClose={onClose} maxWidth="2xl" scrollBody>
@@ -178,7 +179,7 @@ export default function Gs1ItemModal({ itemId, onClose, onChanged }) {
                                 Игнорировать
                             </button>
                         )}
-                        {item.status === 'ignored' && (
+                        {canReopen && (
                             <button disabled={busy} onClick={() => resolve('reopen')}
                                 className={`${btnCls} bg-blue-600 hover:bg-blue-700`}>
                                 Вернуть в очередь

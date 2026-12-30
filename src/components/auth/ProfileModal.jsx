@@ -325,7 +325,7 @@ export default function ProfileModal({ user, onClose, onUpdated }) {
                             className="w-full px-3 py-2 text-sm font-medium rounded-lg
                    bg-violet-600 hover:bg-violet-700
                    text-white transition-colors">
-                            Импорт DXF (аэродинамика)
+                            Импорт графиков (DXF, XLSX)
                         </button>
                     )}
 

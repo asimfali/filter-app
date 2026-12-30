@@ -11,14 +11,17 @@ import { useMultiSelect } from '../hooks/useMultiSelect';
 import Gs1ItemModal from '../components/sync/Gs1ItemModal';
 import Gs1RunPanel from '../components/sync/Gs1RunPanel';
 import Gs1PushErpPanel from '../components/sync/Gs1PushErpPanel';
+import Gs1BulkResolvePanel from '../components/sync/Gs1BulkResolvePanel';
 
 const PAGE_SIZE = 50;
 // «Предложено» — new с кандидатом (результат dry-run), «Новые» — new без кандидатов;
+// «С подсказками» — unmatched с кандидатами, «Не найдены» — unmatched без них.
 // count — ключ счётчика во вкладке из summary.
 const TABS = [
     { id: 'conflict', label: 'Конфликты', params: { status: 'conflict' }, count: s => s.by_status?.conflict },
-    { id: 'unmatched', label: 'Не найдены', params: { status: 'unmatched' }, count: s => s.by_status?.unmatched },
     { id: 'proposed', label: 'Предложено', params: { status: 'new', has_candidates: 'true' }, count: s => s.proposals },
+    { id: 'unmatched-hints', label: 'С подсказками', params: { status: 'unmatched', has_candidates: 'true' }, count: s => s.unmatched_with_hints },
+    { id: 'unmatched', label: 'Не найдены', params: { status: 'unmatched', has_candidates: 'false' }, count: s => (s.by_status?.unmatched ?? 0) - (s.unmatched_with_hints ?? 0) },
     { id: 'new', label: 'Новые', params: { status: 'new', has_candidates: 'false' } },
     { id: 'ignored', label: 'Игнорируемые', params: { status: 'ignored' } },
     { id: 'matched', label: 'Сопоставленные', params: { status: 'matched' } },
@@ -47,9 +50,14 @@ export default function Gs1Page() {
     const reqRef = useRef(0);
     // Отправка GTIN в 1С — только с «Сопоставленные» (только там гарантирован Product.gtin)
     const gtinSelect = useMultiSelect(data.results);
+    // Массовый разбор — только на «Предложено» (право external.gs1_resolve уже проверено выше)
+    const proposedSelect = useMultiSelect(data.results);
     const showGtinStatus = tab === 'matched'; // колонка «GTIN в 1С» видна всем, кто видит вкладку
     const showGtinSelect = showGtinStatus && canPushGtin; // чекбоксы/панель — только с правом на отправку
-    const extraCols = (showGtinSelect ? 1 : 0) + (showGtinStatus ? 1 : 0);
+    const showProposedSelect = tab === 'proposed';
+    const showRowSelect = showGtinSelect || showProposedSelect;
+    const activeSelect = showProposedSelect ? proposedSelect : gtinSelect;
+    const extraCols = (showRowSelect ? 1 : 0) + (showGtinStatus ? 1 : 0);
 
     useEffect(() => {
         const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 300);
@@ -87,7 +95,7 @@ export default function Gs1Page() {
     const pickTab = (t) => { setTab(t); setReason(''); setPage(1); };
 
     // Список выбранных — «живой» на текущей странице; смена страницы/фильтров/вкладки его обнуляет
-    useEffect(() => { gtinSelect.clearAll(); }, [tab, page, search, reason, showInactive, hidePushed]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { gtinSelect.clearAll(); proposedSelect.clearAll(); }, [tab, page, search, reason, showInactive, hidePushed]); // eslint-disable-line react-hooks/exhaustive-deps
     const gtinProductIds = data.results
         .filter(r => gtinSelect.selected.has(r.id) && r.product)
         .map(r => r.product);
@@ -107,6 +115,13 @@ export default function Gs1Page() {
 
             {showGtinSelect && (
                 <Gs1PushErpPanel productIds={gtinProductIds} onDone={() => gtinSelect.clearAll()} />
+            )}
+
+            {showProposedSelect && (
+                <Gs1BulkResolvePanel
+                    ids={[...proposedSelect.selected]}
+                    onDone={() => { proposedSelect.clearAll(); changed(); }}
+                />
             )}
 
             <div className="flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-700">
@@ -160,11 +175,11 @@ export default function Gs1Page() {
                 <table className="w-full text-sm">
                     <thead>
                         <tr className="text-left text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
-                            {showGtinSelect && (
+                            {showRowSelect && (
                                 <th className="px-3 py-2 w-8">
                                     <input type="checkbox" className="rounded"
-                                        checked={data.results.length > 0 && gtinSelect.selected.size === data.results.length}
-                                        onChange={e => (e.target.checked ? gtinSelect.selectAll() : gtinSelect.clearAll())} />
+                                        checked={data.results.length > 0 && activeSelect.selected.size === data.results.length}
+                                        onChange={e => (e.target.checked ? activeSelect.selectAll() : activeSelect.clearAll())} />
                                 </th>
                             )}
                             <th className="px-3 py-2 font-medium">GTIN</th>
@@ -180,11 +195,11 @@ export default function Gs1Page() {
                             <tr key={row.id} onClick={() => setSelectedId(row.id)}
                                 className="border-b last:border-0 border-gray-100 dark:border-gray-800 cursor-pointer
                                            hover:bg-neutral-50 dark:hover:bg-neutral-800 text-gray-900 dark:text-white">
-                                {showGtinSelect && (
+                                {showRowSelect && (
                                     <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
                                         <input type="checkbox" className="rounded"
-                                            checked={gtinSelect.selected.has(row.id)}
-                                            onChange={() => gtinSelect.toggle(row.id)} />
+                                            checked={activeSelect.selected.has(row.id)}
+                                            onChange={() => activeSelect.toggle(row.id)} />
                                     </td>
                                 )}
                                 <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{row.gtin}</td>
@@ -210,7 +225,11 @@ export default function Gs1Page() {
                                         </div>
                                     )}
                                 </td>
-                                <td className="px-3 py-2">{row.product_name ?? '—'}</td>
+                                <td className="px-3 py-2">
+                                    {(tab === 'proposed'
+                                        ? (row.proposed_product_name ?? row.product_name)
+                                        : row.product_name) ?? '—'}
+                                </td>
                                 {showGtinStatus && (
                                     <td className="px-3 py-2 whitespace-nowrap">
                                         {row.gtin_pushed_at

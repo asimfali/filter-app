@@ -223,8 +223,29 @@ describe('FolderUploadPage — разбор папки (handleFolderChange)', ()
         await user.selectOptions(screen.getByText('— выберите —').closest('select'), '1');
         const input = document.querySelector('input[type="file"]');
         fireEvent.change(input, { target: { files: [makeFile('Изделие/картинка.jpg', 'картинка.jpg')] } });
-        expect(await screen.findByText('В папке нет файлов допустимых типов (.pdf)')).toBeInTheDocument();
+        expect(await screen.findByText('В папке нет файлов допустимых типов (.pdf, .docx, .xlsm)')).toBeInTheDocument();
         expect(mediaApi.parseFolderPaths).not.toHaveBeenCalled();
+    });
+
+    it('обычный тип: разрешает .docx и .xlsm', async () => {
+        const user = await renderPage();
+        await user.selectOptions(screen.getByText('— выберите —').closest('select'), '1');
+        mediaApi.parseFolderPaths.mockResolvedValue(ok({
+            success: true,
+            results: [
+                { external_id: 'a', path: 'x/a.docx', article: 'a', filters: [] },
+                { external_id: 'b', path: 'x/b.xlsm', article: 'b', filters: [] },
+            ],
+        }));
+
+        const input = document.querySelector('input[type="file"]');
+        expect(input).toHaveAttribute('accept', '.pdf,.docx,.xlsm');
+        fireEvent.change(input, { target: { files: [
+            makeFile('x/a.docx', 'a.docx'), makeFile('x/b.xlsm', 'b.xlsm'), makeFile('x/c.exe', 'c.exe'),
+        ] } });
+
+        await waitFor(() => expect(mediaApi.parseFolderPaths).toHaveBeenCalled());
+        expect(mediaApi.parseFolderPaths.mock.calls[0][0]).toEqual(['x/a.docx', 'x/b.xlsm']);
     });
 
     it('docTypeCode="bim" разрешает .rfa/.rvt и отсекает .pdf', async () => {

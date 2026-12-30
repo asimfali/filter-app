@@ -39,13 +39,33 @@ echo "  Node $(node -v), npm $(npm -v)"
 
 # Установка зависимостей и сборка
 echo "→ Сборка frontend..."
-if [ "${CLEAN_INSTALL:-0}" = "1" ]; then
-    echo "  → Чистая установка..."
-    rm -rf node_modules
-    npm cache clean --force
+LOCK_HASH="$(sha256sum package-lock.json | awk '{print $1}')"
+LOCK_MARKER="node_modules/.package-lock.sha256"
+SAVED_HASH=""
+if [ -f "$LOCK_MARKER" ]; then
+    SAVED_HASH="$(tr -d '[:space:]' < "$LOCK_MARKER")"
 fi
-# npm ci ставит строго по package-lock.json и не переписывает его
-npm ci --legacy-peer-deps
+if [ -d node_modules ] && [ "${CLEAN_INSTALL:-0}" != "1" ] && [ -n "$SAVED_HASH" ] && [ "$SAVED_HASH" = "$LOCK_HASH" ]; then
+    echo "  → package-lock.json не изменился, npm ci пропущен"
+else
+    if [ "${CLEAN_INSTALL:-0}" = "1" ]; then
+        echo "  → Чистая установка..."
+        rm -rf node_modules
+        npm cache clean --force
+    fi
+    rm -f "$LOCK_MARKER"
+    # npm ci ставит строго по package-lock.json и не переписывает его.
+    # --prefer-offline / --offline — максимально брать пакеты из ~/.npm и не
+    # зависать на registry.npmjs.org (Cloudflare троттлит соединения на проде).
+    if [ "${OFFLINE:-0}" = "1" ]; then
+        NPM_CI_FLAGS=(--legacy-peer-deps --offline)
+    else
+        NPM_CI_FLAGS=(--legacy-peer-deps --prefer-offline)
+    fi
+    npm ci "${NPM_CI_FLAGS[@]}"
+    mkdir -p node_modules
+    printf '%s\n' "$LOCK_HASH" > "$LOCK_MARKER"
+fi
 npm run build
 echo "  ✓ Сборка завершена"
 

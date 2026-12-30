@@ -46,10 +46,18 @@ npm run build     # -> dist/
 cd ~/develop/frontend/tmdata && ./deploy_frontend.sh
 NODE_HOME=/opt/node22 ./deploy_frontend.sh   # другой Node
 CLEAN_INSTALL=1 ./deploy_frontend.sh         # переустановить node_modules
+OFFLINE=1 ./deploy_frontend.sh               # npm ci строго из ~/.npm, без сети
 ```
 
 Что делает: `git pull local prod` → проверка Node (жёстко `>= 20`, иначе выход) →
-`npm ci` → `npm run build` → `rsync dist/` в `/opt/tmdata/frontend/` → `systemctl reload nginx`.
+`npm ci` (если нужно) → `npm run build` → `rsync dist/` в `/opt/tmdata/frontend/` →
+`systemctl reload nginx`.
+
+`npm ci` пропускается, если `node_modules` уже есть, `CLEAN_INSTALL != 1` и
+sha256 `package-lock.json` совпадает с сохранённым в
+`node_modules/.package-lock.sha256` (пишется после успешного `npm ci`).
+При запуске `npm ci` идёт с `--prefer-offline` (а при `OFFLINE=1` — с `--offline`),
+чтобы брать пакеты из кэша `~/.npm` и не зависеть от троттлинга `registry.npmjs.org`.
 
 `CLEAN_INSTALL=1` удаляет только `node_modules` (не `package-lock.json`) — версии
 пакетов остаются теми, что в репозитории.

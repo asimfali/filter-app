@@ -132,6 +132,19 @@ describe('Gs1ItemModal', () => {
         await screen.findByText('Сопоставлена');
         expect(screen.queryByRole('button', { name: 'Игнорировать' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Назначить' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Вернуть в очередь' })).not.toBeInTheDocument();
+    });
+
+    it('сопоставленная без товара: можно вернуть в очередь', async () => {
+        externalApi.getGs1Item.mockResolvedValue(ok(item({ status: 'matched', reason: '', candidates: [], product: null, product_name: null })));
+        externalApi.resolveGs1Item.mockResolvedValue(ok(item({ status: 'new', reason: '', candidates: [] })));
+        const user = userEvent.setup();
+        render(<Gs1ItemModal itemId={1} onClose={vi.fn()} />);
+
+        const reopen = await screen.findByRole('button', { name: 'Вернуть в очередь' });
+        expect(screen.queryByRole('button', { name: 'Игнорировать' })).not.toBeInTheDocument();
+        await user.click(reopen);
+        await waitFor(() => expect(externalApi.resolveGs1Item).toHaveBeenCalledWith(1, 'reopen', undefined));
     });
 
     it('ошибка загрузки (403 в формате detail)', async () => {
