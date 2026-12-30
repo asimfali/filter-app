@@ -15,11 +15,9 @@ import {
 } from '../common/Icons'
 
 // В проде filter-app-graphs раздаётся тем же nginx'ом на том же origin (/graphs/).
-// В dev это отдельный vite-сервер на :5174 — тот же host, другой порт (см.
-// filter-app/src/status/FANCHART_EXTRACTION_PLAN.md).
-const GRAPHS_URL = import.meta.env.DEV
-  ? `${window.location.protocol}//${window.location.hostname}:5174/graphs/`
-  : '/graphs/';
+// В dev vite проксирует /graphs на отдельный vite-сервер :5174 — путь тот же,
+// origin общий, поэтому JWT в localStorage шарится автоматически.
+const GRAPHS_URL = '/graphs/';
 
 // generator-doc-gost — отдельный репозиторий/сервис (~/develop/doc-generator, свой
 // Express-сервер на :3000), не наш код. В проде — тот же origin, nginx proxy_pass

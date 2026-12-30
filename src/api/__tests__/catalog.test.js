@@ -59,3 +59,34 @@ describe('catalogApi — справочные оси в редакторе пр�
         });
     });
 });
+
+describe('catalogApi — наборы характеристик (SpecSet)', () => {
+  it('specDefinitions/specSets читают по product_type', async () => {
+    apiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+    await catalogApi.specDefinitions(3);
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/catalog/spec-definitions/?product_type=3');
+    await catalogApi.specSets(3);
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/catalog/spec-sets/?product_type=3');
+  });
+
+  it('specSetCreate POST, specSetUpdate PATCH, specSetRemove DELETE', async () => {
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: 7 }) });
+    await catalogApi.specSetCreate({ product_type: 3, name: 'A' });
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/v1/catalog/spec-sets/', {
+      method: 'POST',
+      body: JSON.stringify({ product_type: 3, name: 'A' }),
+    });
+
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 7 }) });
+    await catalogApi.specSetUpdate(7, { name: 'B' });
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/v1/catalog/spec-sets/7/', {
+      method: 'PATCH',
+      body: JSON.stringify({ name: 'B' }),
+    });
+
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 204, json: async () => { throw new Error('no body'); } });
+    const res = await catalogApi.specSetRemove(7);
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/v1/catalog/spec-sets/7/', { method: 'DELETE' });
+    expect(res).toEqual({ ok: true, status: 204, data: null });
+  });
+});

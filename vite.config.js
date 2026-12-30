@@ -40,7 +40,12 @@ export default defineConfig({
       '/media': {
         target: 'http://localhost:8000',
         changeOrigin: true,
-      }
+      },
+      '/graphs': {
+        target: 'http://localhost:5174',
+        changeOrigin: false,
+        ws: true,
+      },
     }
   }
 })

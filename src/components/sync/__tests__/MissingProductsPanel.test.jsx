@@ -48,9 +48,32 @@ describe('MissingProductsPanel', () => {
     expect(screen.queryByText(/Снять с активных/)).toBeNull();
   });
 
-  it('отправляются только отмеченные id после подтверждения', async () => {
-    await runCheck({ success: true, configs: [{ name: 'Папка 1', count: 5 }], errors: [], missing });
+  it('новый ответ: проверено товаров и нет в 1С, папки без count', async () => {
+    await runCheck({ success: true, configs: [{ name: 'Папка 1' }], checked: 142, errors: [], missing });
+    expect(screen.getByText(/Проверено товаров: 142, нет в 1С: 2/)).toBeTruthy();
+    expect(screen.queryByText(/Папок опрошено/)).toBeNull();
+  });
+
+  it('старый ответ без checked: старый текст по configs[].count', async () => {
+    await runCheck({ success: true, configs: [{ name: 'Папка 1', count: 5 }], errors: [], missing: [] });
     expect(screen.getByText(/Папок опрошено: 1, товаров в 1С: 5/)).toBeTruthy();
+    expect(screen.queryByText(/Проверено товаров/)).toBeNull();
+  });
+
+  it('checkToken из футера проверяет все типы', async () => {
+    externalApi.missingProducts.mockResolvedValue({ ok: true, status: 200, data: { success: true, data: { task_id: 't1' } } });
+    externalApi.taskStatus.mockResolvedValue({ ok: true, data: { success: true, data: { ready: true, status: 'SUCCESS',
+      result: { success: true, configs: [{ name: 'Папка 1' }], checked: 7, errors: [], missing: [] } } } });
+    const { rerender } = render(<MissingProductsPanel configs={configs} />);
+    expect(externalApi.missingProducts).not.toHaveBeenCalled();   // без токена проверки не стартуют
+    rerender(<MissingProductsPanel configs={configs} checkToken={1} />);
+    await flush();
+    expect(externalApi.missingProducts).toHaveBeenCalledWith('heaters');
+    expect(externalApi.missingProducts).toHaveBeenCalledWith('curtains');
+  });
+
+  it('отправляются только отмеченные id после подтверждения', async () => {
+    await runCheck({ success: true, configs: [{ name: 'Папка 1' }], checked: 5, errors: [], missing });
     fireEvent.click(screen.getByLabelText('КЭВ-2'));   // снять отметку
     externalApi.deactivateProducts.mockResolvedValue({ ok: true, status: 200, data: { success: true, data: { deactivated: 1 } } });
     fireEvent.click(screen.getByText('Снять с активных (1)'));

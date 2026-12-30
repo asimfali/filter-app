@@ -340,3 +340,83 @@
   после применения. Ответ без новых полей работает как раньше.
 - Следствия: `src/pages/VariantEditorPage.jsx` (`strategyText`, `strategyShort`),
   тесты — `src/pages/__tests__/VariantEditorPage.test.jsx`, блок «автоподбор».
+
+## 2026-12-10 — «Товары, которых нет в 1С»: ответ с `checked` и кнопка «Проверить все»
+
+- Контекст: портал (`drf_catalog_service`) перестал обходить папки 1С и проверяет
+  коды одним запросом; в ответе `missing-products` вместо `configs[].count`
+  приходит `checked` (сколько наших активных товаров отправлено на проверку).
+- Решение на фронте: строка результата выбирается по `result.checked != null` —
+  новый ответ рендерит «Проверено товаров: N, нет в 1С: M», старый без `checked`
+  остаётся на «Папок опрошено / товаров в 1С» по `configs[].count`. Так UI можно
+  выкатывать раньше портала. `checked: 0` показывается как 0 (проверка на null,
+  не на truthy).
+- Кнопка «Проверить все» в футере окна «Синхронизировать каталог» (рядом с
+  «Запустить все», только в режиме `catalog`) запускает проверку всех типов
+  одним нажатием: `SyncModal` держит счётчик `missingCheckToken`, панель
+  пробрасывает его в каждый `TypeCheck`, эффект по токену вызывает проверку.
+  Уже идущие проверки не перезапускаются (`busy` в ref). Кнопка задизейблена,
+  когда в списке нет папок с `product_type_slug`.
+- Следствия: `src/components/sync/MissingProductsPanel.jsx`,
+  `src/components/sync/SyncModal.jsx`, общий `groupByProductType` вынесен в
+  `src/utils/missingProducts.js`; тесты — `MissingProductsPanel.test.jsx`
+  (новый/старый ответ, checkToken), `SyncModal.test.jsx` (блок «catalog:
+  «Проверить все»»).
+
+## 2026-12-17 — наборы характеристик (SpecSet): применимость по оси+значениям, настройка модалкой
+
+- Контекст: «Редактору характеристик» нужны именованные наборы колонок для
+  разных серий/подтипов (например «Гибкие вставки» — это значение оси
+  `automatics`, а не тип продукции). Решили не привязывать набор к одному полю
+  `series`, а задавать применимость общими условиями «ось = набор значений»
+  (AND; пусто = общий набор типа). Настройка — модалкой в `filter-app`, не в
+  админке бэкенда; бэк отвечает CRUD API + валидацией + правом
+  `catalog.spec_set.write`.
+- Контракт `drf_catalog_service`: модели `SpecSet` (+ `items`,
+  `conditions(axis, values M2M)`), CRUD `/api/v1/catalog/spec-sets/`,
+  read-only `/spec-definitions/?product_type=`, расширение `specs-bulk`
+  (`sets[]` с `definition_ids`, `definitions[].group`, `default_set_id`).
+  Резолв для товара: активные наборы типа, все условия совпали; побеждает
+  наиболее специфичный (больше условий); для пачки `default_set_id` — только
+  если у всех товаров один и тот же резолв, иначе null.
+- Фронт: `SpecEditorPage` — селектор набора из `data.sets` (дефолт из
+  `default_set_id`/`is_default`), scope-фильтр по `definition_ids` поверх
+  `useColumnPrefs` (prefs видимости/порядка не перетираются); кнопка «Наборы»
+  только с правом, открывает `SpecSetsModal` (условия ось+чипы значений,
+  состав определений с группировкой/поиском, save/delete/duplicate через
+  `catalogApi.specSets*`). `ColumnSettingsModal` получил поиск и группировку
+  по `group`; `useColumnPrefs` пробрасывает `group`/`name` в колонки.
+  `specs-bulk` без `sets`/`group` деградирует к прежнему поведению.
+- Следствия: `src/components/catalog/SpecSetsModal.jsx`,
+  `src/utils/specSets.js`, `src/api/catalog.js`, `src/utils/permissions.js`;
+  тесты — `SpecSetsModal.test.jsx`, `SpecEditorPage.test.jsx`,
+  `ColumnSettingsModal.test.jsx`.
+
+## 2026-12-22 — Документы: ручной порядок файлов (drag&drop) и передача на сайт
+
+- Контекст: на `/documents` в карточке документа нужно задавать порядок
+  файлов/картинок перетаскиванием. Портал раньше отдавал `current` по mtime
+  desc, внешний сайт — по имени файла; порядок нигде не хранился.
+- Контракт `drf_catalog_service` (готов на ветке `dev`, миграция
+  `media_library.0040_document_file_order`): `Document.file_order` (JSONField,
+  basename текущих файлов), `GET /api/v1/media/documents/` отдаёт `current`
+  в этом порядке + поле `file_order`, новые файлы дописываются в конец;
+  `PATCH /api/v1/media/documents/<id>/files/order/` с `{"files": [...]}`
+  (право `doc_type.upload_permission_code`, fallback `portal.documents.upload`;
+  дубли/чужие/несуществующие имена — 400, пропущенные дописываются в конец),
+  ответ `{"success": true, "files": [...]}`. Порядок уходит в payload
+  `documents.updated` ключом `file_order`; задачу на поддержку в `site`
+  drf_catalog_service передал отдельным письмом (модель + сортировка файлов
+  папки, первое фото галереи = первый в порядке).
+- Фронт: `DocumentCard` держит локальный порядок `files` (синхронизируется с
+  `item.current` при обновлении документа) и оптимистично меняет его при
+  drag&drop (ручка `⠿`, строки `draggable` в `FileRow`); при drop вызывает
+  `mediaApi.reorderDocumentFiles`, при ошибке возвращает прежний порядок и
+  показывает `data.error`. Перетаскивание доступно при праве как у rename и
+  больше одного текущего файла; в drag-режиме `FileRow` не показывает
+  подсветку загрузки, а drop без `files` (внутренний drag) игнорируется
+  `DropZone`/`AddFileRow`/`FileRow`, чтобы не пытаться загрузить `undefined`.
+- Следствия: `src/api/media.js` (`reorderDocumentFiles`),
+  `src/pages/documents/DocumentCard.jsx`, `src/pages/documents/FileRow.jsx`;
+  тесты — `DocumentsPage.test.jsx` (перетаскивание, откат по ошибке, права,
+  один файл), `media.test.js` (URL/метод/тело запроса).

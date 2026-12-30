@@ -16,7 +16,11 @@ vi.mock('../../api/sessions', () => ({
   },
 }));
 vi.mock('../../api/catalog', () => ({
-  catalogApi: { taskStatus: vi.fn(), specsBulk: vi.fn(), specsBulkSave: vi.fn() },
+  catalogApi: {
+    taskStatus: vi.fn(), specsBulk: vi.fn(), specsBulkSave: vi.fn(),
+    specSets: vi.fn(), specDefinitions: vi.fn(), parameterAxes: vi.fn(),
+    parameterValues: vi.fn(), specSetCreate: vi.fn(), specSetUpdate: vi.fn(), specSetRemove: vi.fn(),
+  },
 }));
 
 const withPerms = (...perms) => ({ id: 1, permissions: perms });
@@ -517,5 +521,61 @@ describe('SpecEditorPage — paste в выделенные ячейки', () => 
     await gotoFlat();
     fireEvent.paste(document, { clipboardData: { getData: () => '999' } });
     expect(screen.getByText('Сохранить всё')).toBeDisabled();
+  });
+});
+
+
+// ── Наборы характеристик ──────────────────────────────────────────────────
+
+describe('SpecEditorPage — наборы характеристик', () => {
+  const setAll = { id: 1, name: 'Общий', sort_order: 0, is_default: false, definition_ids: [1, 2] };
+  const setFlex = { id: 2, name: 'Гибкие вставки', sort_order: 1, is_default: false, definition_ids: [1] };
+
+  it('по default_set_id применяет набор по умолчанию и фильтрует колонки', async () => {
+    const user = userEvent.setup();
+    catalogApi.specsBulk.mockResolvedValue({
+      data: { success: true, data: makeData({ sets: [setAll, setFlex], default_set_id: 2 }) },
+    });
+    render(<SpecEditorPage productIds={[100]} onBack={vi.fn()} />);
+    await screen.findByText('Изделие A');
+
+    expect(screen.getByLabelText('Набор характеристик')).toHaveValue('2');
+    expect(screen.getByText('Длина')).toBeInTheDocument();
+    expect(screen.queryByText('Ширина')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Набор характеристик'), '');
+    expect(screen.getByText('Ширина')).toBeInTheDocument();
+  });
+
+  it('без default_set_id берёт набор с is_default', async () => {
+    catalogApi.specsBulk.mockResolvedValue({
+      data: { success: true, data: makeData({ sets: [{ ...setFlex, is_default: true }] }) },
+    });
+    render(<SpecEditorPage productIds={[100]} onBack={vi.fn()} />);
+    await screen.findByText('Изделие A');
+    expect(screen.getByLabelText('Набор характеристик')).toHaveValue('2');
+  });
+
+  it('без sets в ответе селектор набора не показывается', async () => {
+    render(<SpecEditorPage productIds={[100]} onBack={vi.fn()} />);
+    await screen.findByText('Изделие A');
+    expect(screen.queryByLabelText('Набор характеристик')).not.toBeInTheDocument();
+  });
+
+  it('кнопка «Наборы» видна только с правом catalog.spec_set.write и открывает модалку', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<SpecEditorPage productIds={[100]} onBack={vi.fn()} />);
+    await screen.findByText('Изделие A');
+    expect(screen.queryByText('Наборы')).not.toBeInTheDocument();
+    unmount();
+
+    useAuth.mockReturnValue({ user: withPerms('catalog.spec_set.write') });
+    catalogApi.specSets.mockResolvedValue({ ok: true, status: 200, data: [] });
+    catalogApi.specDefinitions.mockResolvedValue({ ok: true, status: 200, data: [] });
+    catalogApi.parameterAxes.mockResolvedValue({ ok: true, data: [] });
+    render(<SpecEditorPage productIds={[100]} onBack={vi.fn()} />);
+    await screen.findByText('Изделие A');
+    await user.click(screen.getByText('Наборы'));
+    expect(await screen.findByText('Наборы характеристик')).toBeInTheDocument();
   });
 });

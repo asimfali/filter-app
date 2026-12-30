@@ -489,6 +489,14 @@ export const mediaApi = {
         return { ok: res.ok, data: await res.json() };
     },
 
+    async reorderDocumentFiles(docId, files) {
+        const res = await apiFetch(`${BASE}/documents/${docId}/files/order/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ files }),
+        });
+        return { ok: res.ok, status: res.status, data: await res.json() };
+    },
+
     // ── Реестр Росаккредитации (декларации/сертификаты) ─────────────────────
     // Ответ data: {kind, id, url, checked_at, valid_until}; resolve добавляет {found, doc_number}
 

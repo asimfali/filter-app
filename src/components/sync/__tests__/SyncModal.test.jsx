@@ -20,6 +20,7 @@ vi.mock('../../../api/external', () => ({
     pushFanCharts: vi.fn(),
     pushToSite: vi.fn(),
     taskStatus: vi.fn(),
+    missingProducts: vi.fn(),
   },
 }));
 vi.mock('../../../api/catalog', () => ({
@@ -833,5 +834,36 @@ describe('SyncModal — Медиа → S3', () => {
     expect(screen.getByText('Видео (полная синхронизация)')).toBeInTheDocument();
     expect(screen.queryByText(/BIM модель/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Паспорт/)).not.toBeInTheDocument();
+  });
+});
+
+describe('SyncModal — catalog: «Проверить все»', () => {
+  const user1 = userWith('external.sync_catalog');
+  const folders = [
+    { id: 1, name: 'Папка 1', product_type_slug: 'heaters', product_type_name: 'Тепловентиляторы' },
+    { id: 2, name: 'Папка 2', product_type_slug: 'curtains', product_type_name: 'Завесы' },
+  ];
+  const setup = async (list = folders) => {
+    externalApi.getSyncConfigs.mockResolvedValue(respOk({ success: true, data: list }));
+    externalApi.missingProducts.mockResolvedValue(respOk({ success: true, data: { task_id: 't1' } }));
+    externalApi.taskStatus.mockResolvedValue(respOk({ success: true, data: { ready: true, status: 'SUCCESS',
+      result: { success: true, configs: [{ name: 'Папка 1' }], checked: 3, errors: [], missing: [] } } }));
+    render(<SyncModal user={user1} mode="catalog" onClose={vi.fn()} />);
+    await flush();
+  };
+
+  it('кнопка рядом с «Запустить все» проверяет все типы одним нажатием', async () => {
+    await setup();
+    expect(screen.getByText('Запустить все')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Проверить все'));
+    await waitFor(() => expect(externalApi.missingProducts).toHaveBeenCalledWith('heaters'));
+    expect(externalApi.missingProducts).toHaveBeenCalledWith('curtains');
+    expect((await screen.findAllByText(/Проверено товаров: 3/))).toHaveLength(2);
+  });
+
+  it('без папок с типом продукции кнопка задизейблена', async () => {
+    await setup([{ id: 1, name: 'Папка без типа' }]);
+    expect(screen.queryByText('Тепловентиляторы')).not.toBeInTheDocument();
+    expect(screen.getByText('Проверить все')).toBeDisabled();
   });
 });

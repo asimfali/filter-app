@@ -79,3 +79,26 @@ describe('ColumnSettingsModal', () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('ColumnSettingsModal — поиск и группы', () => {
+  it('поиск фильтрует колонки по названию', async () => {
+    const user = userEvent.setup();
+    render(<ColumnSettingsModal columns={columns} onToggle={vi.fn()} onReorder={vi.fn()} onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText('Поиск колонок'), 'мощ');
+    expect(screen.getByText('Мощность')).toBeInTheDocument();
+    expect(screen.queryByText('Дизайн')).not.toBeInTheDocument();
+    expect(screen.queryByText('Паспорт')).not.toBeInTheDocument();
+  });
+
+  it('при наличии group колонки разбиваются на группы', () => {
+    const grouped = [
+      { type: 'spec', id: 1, label: 'Ширина', group: { id: 1, name: 'Габариты', sort_order: 2 }, visible: true },
+      { type: 'spec', id: 2, label: 'Цена', group: { id: 2, name: 'Экономика', sort_order: 1 }, visible: true },
+      { type: 'spec', id: 3, label: 'Прочее', group: null, visible: true },
+    ];
+    render(<ColumnSettingsModal columns={grouped} onToggle={vi.fn()} onReorder={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText('Габариты')).toBeInTheDocument();
+    expect(screen.getByText('Экономика')).toBeInTheDocument();
+    expect(screen.getByText('Без группы')).toBeInTheDocument();
+  });
+});
