@@ -170,7 +170,7 @@ export function useSeriesMaster() {
                     if (keyResp.ok && keyResp.data.success) {
                         setKeyAxes(keyResp.data.data || []);
                     }
-                } catch (e) {
+                } catch {
                     // Список серий необязателен — мастер работает и без него.
                 }
             }
@@ -327,6 +327,14 @@ export function useSeriesMaster() {
         const combinations = cartesian(
             variesAxes.map(code => variesSelections[code] || [])
         );
+        // Характеристики, которые попадут в имя, до ввода показываем
+        // плейсхолдером — так же, как мощность.
+        const specPlaceholders = {};
+        for (const pos of config.name_positions) {
+            if (pos.type === 'spec_value' && pos.spec_id !== undefined && pos.spec_id !== null) {
+                specPlaceholders[pos.spec_id] = `{spec:${pos.spec_id}}`;
+            }
+        }
 
         combinations.sort((a, b) => {
             for (let i = 0; i < variesAxes.length; i++) {
@@ -393,9 +401,10 @@ export function useSeriesMaster() {
                 },
                 axisDigits,
                 power: needsPower ? '{мощность}' : null,
+                specValues: specPlaceholders,
             });
 
-            newItems.push({
+            const item = {
                 localId: `${order}-${Date.now()}`,
                 variesValues,         // для бэкенда
                 comboMap,             // для отображения
@@ -404,10 +413,12 @@ export function useSeriesMaster() {
                 power: needsPower ? '' : null,
                 specValues: {},
                 baseName: nameTemplate,
-                name: nameTemplate.replace('?', networkDefault),
+                name: '',
                 externalId: generateGuid(),
                 sort_order: order,
-            });
+            };
+            item.name = renderItemName(item);
+            newItems.push(item);
             order++;
         }
 
@@ -424,10 +435,11 @@ export function useSeriesMaster() {
                 localId: `${source.localId}-copy-${Date.now()}`,
                 power: '',
                 specValues: { ...(source.specValues || {}) },
-                name: source.baseName.replace('?', source.networkDigit),
+                name: '',
                 externalId: generateGuid(),
                 sort_order: source.sort_order + 0.1,
             };
+            newItem.name = renderItemName(newItem);
             const next = [...prev];
             next.splice(idx + 1, 0, newItem);
             return next.map((item, i) => ({ ...item, sort_order: i + 1 }));
@@ -439,26 +451,8 @@ export function useSeriesMaster() {
             if (item.localId !== localId) return item;
             const updated = { ...item, [field]: value };
 
-            if (field === 'power') {
-                const numeric = parseFloat(String(value).replace(',', '.'));
-                const powerLabel = value
-                    ? (!Number.isNaN(numeric)
-                        ? (numeric % 1 === 0
-                            ? String(numeric)
-                            : String(numeric).replace('.', ','))
-                        : String(value))
-                    : '';
-                const template = item.baseName.replace('?', item.networkDigit);
-                updated.name = powerLabel
-                    ? template.replace('{мощность}', powerLabel)
-                    : template;
-            }
-
-            if (field === 'networkDigit') {
-                updated.name = item.name
-                    .replace(/\?/g, value)
-                    .replace(item.networkDigit, value);
-                updated.baseName = item.baseName.replace('?', value);
+            if (field === 'power' || field === 'networkDigit') {
+                updated.name = renderItemName(updated);
             }
 
             return updated;
@@ -472,13 +466,15 @@ export function useSeriesMaster() {
     const updateItemSpec = useCallback((localId, specId, value) => {
         setItems(prev => prev.map(item => {
             if (item.localId !== localId) return item;
-            return {
+            const updated = {
                 ...item,
                 specValues: {
                     ...(item.specValues || {}),
                     [String(specId)]: value,
                 },
             };
+            updated.name = renderItemName(updated);
+            return updated;
         }));
     }, []);
 
@@ -499,14 +495,8 @@ export function useSeriesMaster() {
         // code_positions: {"1": {...}, ...}
         const codePositions = {};
         for (const p of positions) {
-            const entry = { type: p.type };
-            if (p.type === 'axis_digit' || p.type === 'axis_value') {
-                entry.axis_code = p.axis_code;
-                if (p.digits) entry.digits = p.digits;
-            }
-            if (p.type === 'literal') entry.value = p.value;
-            if (p.type === 'series_part') entry.part = p.part;
-            codePositions[p.pos] = entry;
+            const { pos, ...entry } = p;
+            codePositions[pos] = entry;
         }
 
         // axis_digit маппинги → length_map, design_map (совместимость с бэкендом)
@@ -662,11 +652,56 @@ function getSeriesParts(seriesValue, prefixLen) {
     };
 }
 
+function formatPowerLabel(value) {
+    if (value === '' || value === null || value === undefined) return '';
+    const numeric = parseFloat(String(value).replace(',', '.'));
+    if (Number.isNaN(numeric)) return String(value);
+    return numeric % 1 === 0 ? String(numeric) : String(numeric).replace('.', ',');
+}
+
+/** Значение оси/характеристики → текст одного сегмента имени. */
+function formatTokenValue(rawValue, pos) {
+    let val = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+    if (!val || (pos.skip_values || []).includes(val)) return '';
+    if (pos.value_map && Object.prototype.hasOwnProperty.call(pos.value_map, val)) {
+        const mapped = pos.value_map[val];
+        val = mapped === null || mapped === undefined ? '' : String(mapped);
+        if (!val) return '';
+    }
+    if (pos.separator) {
+        const parts = val.split(pos.separator);
+        const index = Number.parseInt(pos.part ?? 0, 10) || 0;
+        val = parts[index] ?? '';
+        if (!val) return '';
+    }
+    return `${pos.prefix || ''}${val}${pos.suffix || ''}`;
+}
+
+/**
+ * Подставить в шаблон имени текущие мощность, сеть и характеристики изделия.
+ * Шаблон (baseName) хранит плейсхолдеры {мощность}, ? и {spec:<id>}.
+ */
+function renderItemName(item) {
+    let name = String(item.baseName || '');
+    name = name.replace(/\?/g, String(item.networkDigit ?? ''));
+    if (item.power !== null && item.power !== undefined && item.power !== '') {
+        name = name.replace(/\{мощность\}/g, formatPowerLabel(item.power));
+    }
+    const specValues = item.specValues || {};
+    name = name.replace(/\{spec:([^}]+)\}/g, (match, specId) => {
+        const value = specValues[specId] ?? specValues[String(specId)];
+        return value === null || value === undefined || value === ''
+            ? match
+            : String(value);
+    });
+    return name;
+}
+
 /**
  * Построить имя изделия из name_positions конфига.
  * Аналог Python NameBuilder.build() — для превью на фронте.
  */
-function buildName({ config, seriesParts, networkDigit, axisValues, axisDigits, power }) {
+function buildName({ config, seriesParts, networkDigit, axisValues, axisDigits, power, specValues = {} }) {
     const segments = [config.prefix];
 
     for (const pos of config.name_positions) {
@@ -686,18 +721,12 @@ function buildName({ config, seriesParts, networkDigit, axisValues, axisDigits, 
             case 'network':
                 segments.push(networkDigit || '?');
                 break;
-            case 'axis_value': {
-                let val = axisValues[pos.axis_code] || '';
-                if (!val || (pos.skip_values || []).includes(val)) {
-                    segments.push('');
-                } else {
-                    if (pos.separator) {
-                        const parts = String(val).split(pos.separator);
-                        const index = Number.parseInt(pos.part ?? 0, 10) || 0;
-                        val = parts[index] ?? '';
-                    }
-                    segments.push(`${pos.prefix || ''}${val}${pos.suffix || ''}`);
-                }
+            case 'axis_value':
+                segments.push(formatTokenValue(axisValues[pos.axis_code], pos));
+                break;
+            case 'spec_value': {
+                const raw = specValues[pos.spec_id] ?? specValues[String(pos.spec_id)] ?? '';
+                segments.push(formatTokenValue(raw, pos));
                 break;
             }
             case 'axis_digit':

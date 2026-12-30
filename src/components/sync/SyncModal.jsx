@@ -192,9 +192,22 @@ const MODE_CONFIG = {
         }),
         runItem: () => externalApi.pushFanCharts(),
         isAsync: true,
-        formatResult: (result) => result.success
-            ? `✓ Отправлено графиков: ${result.total}`
-            : `✗ ${result.error}`,
+        formatResult: (result) => {
+            const data = result || {};
+            const total = data.total ?? 0;
+            if (data.success) {
+                // Старый бэкенд отдавал только total; новый — ещё pushed и batches.
+                if (data.pushed !== undefined && data.pushed !== null) {
+                    return `✓ Отправлено графиков: ${data.pushed} из ${total}, батчей: ${data.batches ?? 0}`;
+                }
+                return `✓ Отправлено графиков: ${total}`;
+            }
+            const pushed = data.pushed ?? 0;
+            const errorText = typeof data.error === 'string' && data.error.trim()
+                ? data.error
+                : (data.error?.message || 'Ошибка');
+            return `✗ Отправлено графиков: ${pushed} из ${total}: ${errorText}`;
+        },
     },
     dxf_import: {
         title: 'Импорт графиков (DXF, XLSX)',
